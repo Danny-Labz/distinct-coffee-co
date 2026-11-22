@@ -763,6 +763,21 @@
     .lp-save:disabled { opacity: .5; cursor: default; }
     .lp-reset { background: none; border: 1px solid var(--border); font-family: 'Montserrat', sans-serif; font-size: 9px; font-weight: 600; letter-spacing: 1.5px; text-transform: uppercase; padding: 11px 16px; border-radius: 2px; cursor: pointer; color: #888; }
     .lp-msg { font-size: 11px; }
+    /* ── Distinct. Yours ── */
+    .yr-row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin-bottom: 14px; }
+    .yr-group { margin: 6px 0 14px; }
+    .yr-group-title { font-size: 8.5px; font-weight: 700; letter-spacing: 2px; text-transform: uppercase; color: #999; margin-bottom: 7px; }
+    .yr-chips { display: flex; flex-wrap: wrap; gap: 6px; }
+    .yr-chip { border: 1px solid var(--border); background: var(--white); color: #999; border-radius: 20px; padding: 8px 12px; font-family: 'Montserrat', sans-serif; font-size: 11px; cursor: pointer; text-decoration: line-through; text-decoration-color: rgba(0,0,0,.2); }
+    .yr-chip.on { background: var(--black); color: var(--white); border-color: var(--black); text-decoration: none; }
+    .yr-chip small { opacity: .6; margin-left: 4px; font-size: 9px; }
+    .yr-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 24px; margin-top: 18px; }
+    .yr-bars .b { display: grid; grid-template-columns: 130px 1fr 34px; gap: 10px; align-items: center; font-size: 11px; margin: 5px 0; }
+    .yr-bars .b div { height: 6px; background: var(--off-white); border-radius: 3px; overflow: hidden; }
+    .yr-bars .b div i { display: block; height: 100%; background: var(--black); }
+    .yr-bars .b span:last-child { text-align: right; color: #888; }
+    .yr-recipe { font-size: 10.5px; color: #666; line-height: 1.6; }
+    @media (max-width: 768px) { .yr-grid { grid-template-columns: 1fr; } .yr-bars .b { grid-template-columns: 100px 1fr 28px; } }
     .lp-msg.ok { color: var(--green); } .lp-msg.err { color: var(--red); }
     @media (max-width: 768px) {
       .lp-toolbar { flex-direction: column; align-items: stretch; }
@@ -837,6 +852,9 @@
       </button>
       <button class="tab" onclick="switchTab('landing', this)">
         Landing Page
+      </button>
+      <button class="tab" onclick="switchTab('yours', this)">
+        Yours
       </button>
     </div>
 
@@ -1399,6 +1417,51 @@
         <div id="lp-sections"><div class="loading">Loading…</div></div>
       </div>
 
+      <!-- ── DISTINCT. YOURS PANEL ── -->
+      <div class="panel" id="panel-yours">
+        <div class="lp-toolbar">
+          <div class="lp-intro"><b>Distinct. Yours</b> — the personalized drink survey. At events the kiosk only suggests what's marked <b>on hand</b> below. Online it draws from the full ingredient bank, and every pick shows up under Inspiration for future menu ideas.</div>
+          <div style="display:flex;gap:8px;flex-wrap:wrap">
+            <a class="refresh-btn lp-viewlink" id="yr-kiosk-link" href="yours.html?kiosk=1" target="_blank" rel="noopener">Open Kiosk ↗</a>
+            <a class="refresh-btn lp-viewlink" href="yours.html" target="_blank" rel="noopener" style="background:var(--white);color:var(--black);border:1px solid var(--border);">Online Survey ↗</a>
+          </div>
+        </div>
+        <div id="yr-setup" class="lp-setup" style="display:none;"></div>
+
+        <details class="lp-card" open>
+          <summary><span class="lp-title">On hand for events</span><span class="lp-badge" id="yr-inv-badge">Default list</span></summary>
+          <div class="lp-body">
+            <div class="lp-hint">Tap to mark what's stocked at the cart today. The kiosk will only build drinks from these. Pick an event to put its name in the kiosk link (optional).</div>
+            <div class="yr-row">
+              <select class="filter-select" id="yr-event" onchange="yrUpdateKioskLink()"><option value="">Kiosk link: no specific event</option></select>
+              <button class="lp-reset" onclick="yrPreset('core')">Cart basics</button>
+              <button class="lp-reset" onclick="yrPreset('all')">Select all</button>
+              <button class="lp-reset" onclick="yrPreset('none')">Clear</button>
+            </div>
+            <div id="yr-inv"><div class="loading">Loading…</div></div>
+            <div class="lp-actions"><button class="lp-save" id="yr-inv-save" onclick="yrSaveInventory()" disabled>Save on-hand list</button><span class="lp-msg" id="yr-inv-msg"></span></div>
+          </div>
+        </details>
+
+        <details class="lp-card" open>
+          <summary><span class="lp-title">Inspiration</span><span class="lp-badge" id="yr-count-badge">—</span></summary>
+          <div class="lp-body">
+            <div class="yr-row" style="margin-top:12px">
+              <select class="filter-select" id="yr-days" onchange="yrLoadCreations()"><option value="7">Last 7 days</option><option value="30">Last 30 days</option><option value="90" selected>Last 90 days</option><option value="365">Last year</option></select>
+              <select class="filter-select" id="yr-mode" onchange="yrLoadCreations()"><option value="">Online + kiosk</option><option value="online">Online only</option><option value="kiosk">Kiosk only</option></select>
+              <button class="refresh-btn" onclick="yrLoadCreations()">↻ Refresh</button>
+            </div>
+            <div class="stats-row" id="yr-stats"></div>
+            <div class="yr-grid">
+              <div><div class="lp-img-label">Most-loved flavors</div><div id="yr-flavors" class="yr-bars"></div></div>
+              <div><div class="lp-img-label">Picked but not on hand <span style="text-transform:none;letter-spacing:0;color:#aaa">(ideas to stock / add to the menu)</span></div><div id="yr-offmenu" class="yr-bars"></div></div>
+            </div>
+            <div class="lp-img-label" style="margin-top:18px">Recent drinks guests chose</div>
+            <div class="table-wrap"><table id="yr-table"><thead><tr><th>When</th><th>Where</th><th>Drink</th><th>Recipe</th></tr></thead><tbody id="yr-body"></tbody></table></div>
+          </div>
+        </details>
+      </div>
+
       <!-- ── CUSTOMERS PANEL ── -->
       <div class="panel" id="panel-customers">
         <div class="filter-bar">
@@ -1819,6 +1882,10 @@
       if (name === 'landing' && !lpLoadedOnce) {
         lpLoadedOnce = true;
         loadLanding();
+      }
+      if (name === 'yours' && !yrLoadedOnce) {
+        yrLoadedOnce = true;
+        loadYours();
       }
     }
 
@@ -4040,6 +4107,128 @@
       if (!res.ok) throw new Error(out.error || `Request failed (${res.status})`);
       sessionStorage.setItem('admin_pw', pw);
       return out;
+    }
+
+    // ─── DISTINCT. YOURS ─────────────────────────────────
+    // Inventory toggles (yours_inventory, public read) + creations log (admin-yours function).
+    let yrLoadedOnce = false, yrCat = null, yrEngine = null, yrOnHand = new Set(), yrSavedKey = '';
+    const YR_ROLES = [['base', 'Bases'], ['milk', 'Milks'], ['syrup', 'Syrups'], ['sauce', 'Sauces'], ['puree', 'Purées'], ['sweetener', 'Sweeteners'], ['foam', 'Cold foams'], ['topping', 'Toppings']];
+    const yrEsc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+
+    async function yrApi(payload) {
+      let pw = sessionStorage.getItem('admin_pw');
+      if (!pw) { pw = prompt('Re-enter the admin password to continue:'); if (!pw) throw new Error('Password required'); }
+      const res = await fetch('/.netlify/functions/admin-yours', { method: 'POST', headers: { 'Content-Type': 'application/json', 'x-admin-password': pw }, body: JSON.stringify(payload) });
+      if (res.status === 401) { sessionStorage.removeItem('admin_pw'); throw new Error('Wrong admin password — try again.'); }
+      const out = await res.json().catch(() => ({}));
+      if (res.status === 424) throw Object.assign(new Error('setup'), { setup: true });
+      if (!res.ok) throw new Error(out.error || `Request failed (${res.status})`);
+      sessionStorage.setItem('admin_pw', pw);
+      return out;
+    }
+    function yrShowSetup() {
+      const el = document.getElementById('yr-setup');
+      el.style.display = 'block';
+      el.innerHTML = '<b>One-time setup needed.</b> Open Supabase → SQL Editor, paste the contents of <code>yours/setup.sql</code> from the repo and press Run. Then refresh this tab. Until then the kiosk uses the default cart list and online picks aren\'t recorded.';
+    }
+
+    async function loadYours() {
+      try {
+        yrCat = await import('./yours/catalog.js');
+        yrEngine = await import('./yours/engine.js');
+      } catch (e) { document.getElementById('yr-inv').innerHTML = '<div class="lp-msg err">Could not load the ingredient bank.</div>'; return; }
+      try {
+        const evs = (typeof allEvents !== 'undefined' && Array.isArray(allEvents) && allEvents.length) ? allEvents : await supaFetch('events?select=id,name,date&order=date.desc&limit=30');
+        const sel = document.getElementById('yr-event');
+        (evs || []).slice(0, 30).forEach(ev => { const o = document.createElement('option'); o.value = ev.id; o.textContent = `Kiosk link: ${ev.name || 'Event'}${ev.date ? ' — ' + ev.date : ''}`; sel.appendChild(o); });
+      } catch (e) { /* events optional */ }
+      let rows = [];
+      try { rows = await supaFetch('yours_inventory?select=ingredient_id,on_hand'); }
+      catch (e) { yrShowSetup(); }
+      if (Array.isArray(rows) && rows.length) {
+        yrOnHand = new Set(rows.filter(r => r.on_hand).map(r => r.ingredient_id));
+        document.getElementById('yr-inv-badge').textContent = 'Saved list';
+        document.getElementById('yr-inv-badge').className = 'lp-badge custom';
+      } else yrOnHand = new Set(yrCat.DEFAULT_ON_HAND);
+      yrSavedKey = [...yrOnHand].sort().join();
+      yrRenderInventory();
+      yrLoadCreations();
+    }
+
+    function yrRenderInventory() {
+      const host = document.getElementById('yr-inv');
+      host.innerHTML = YR_ROLES.map(([role, label]) => {
+        const items = yrCat.INGREDIENTS.filter(i => i.role === role);
+        return `<div class="yr-group"><div class="yr-group-title">${label} · ${items.filter(i => yrOnHand.has(i.id)).length}/${items.length}</div><div class="yr-chips">${items.map(i => `<button class="yr-chip ${yrOnHand.has(i.id) ? 'on' : ''}" data-yr="${i.id}" aria-pressed="${yrOnHand.has(i.id)}">${yrEsc(i.name.replace(/ (Syrup|Sauce)$/, ''))}${i.seasonal ? `<small>${i.seasonal}</small>` : ''}</button>`).join('')}</div></div>`;
+      }).join('');
+      host.querySelectorAll('[data-yr]').forEach(b => b.onclick = () => { const id = b.dataset.yr; yrOnHand.has(id) ? yrOnHand.delete(id) : yrOnHand.add(id); yrRenderInventory(); });
+      const dirty = [...yrOnHand].sort().join() !== yrSavedKey;
+      document.getElementById('yr-inv-save').disabled = !dirty;
+      const badge = document.getElementById('yr-inv-badge');
+      if (dirty) { badge.textContent = 'Unsaved changes'; badge.className = 'lp-badge dirty'; }
+      const bases = ['espresso', 'cold_brew', 'matcha'].filter(b => yrOnHand.has(b));
+      document.getElementById('yr-inv-msg').textContent = bases.length ? '' : 'Mark at least one base (espresso, cold brew or matcha) or the kiosk can\'t suggest anything.';
+      document.getElementById('yr-inv-msg').className = 'lp-msg err';
+    }
+    function yrPreset(kind) {
+      yrOnHand = new Set(kind === 'all' ? yrCat.INGREDIENTS.map(i => i.id) : kind === 'core' ? yrCat.DEFAULT_ON_HAND : []);
+      yrRenderInventory();
+    }
+    function yrUpdateKioskLink() {
+      const ev = document.getElementById('yr-event').value;
+      document.getElementById('yr-kiosk-link').href = 'yours.html?kiosk=1' + (ev ? '&event=' + encodeURIComponent(ev) : '');
+    }
+    async function yrSaveInventory() {
+      const btn = document.getElementById('yr-inv-save'), msg = document.getElementById('yr-inv-msg');
+      btn.disabled = true; msg.className = 'lp-msg'; msg.textContent = 'Saving…';
+      try {
+        await yrApi({ action: 'inventory', items: yrCat.INGREDIENTS.map(i => ({ ingredient_id: i.id, on_hand: yrOnHand.has(i.id) })) });
+        yrSavedKey = [...yrOnHand].sort().join();
+        const badge = document.getElementById('yr-inv-badge'); badge.textContent = 'Saved list'; badge.className = 'lp-badge custom';
+        msg.className = 'lp-msg ok'; msg.textContent = 'Saved — the kiosk picks this up next time it starts.';
+      } catch (e) {
+        if (e.setup) yrShowSetup();
+        msg.className = 'lp-msg err'; msg.textContent = e.setup ? 'Run the one-time setup first (see above).' : e.message; btn.disabled = false;
+      }
+    }
+
+    async function yrLoadCreations() {
+      if (!yrCat) return;
+      const body = document.getElementById('yr-body');
+      body.innerHTML = '<tr><td colspan="4"><div class="loading">Loading…</div></td></tr>';
+      let rows = [];
+      try { rows = (await yrApi({ action: 'creations', days: +document.getElementById('yr-days').value, mode: document.getElementById('yr-mode').value })).rows || []; }
+      catch (e) { if (e.setup) yrShowSetup(); body.innerHTML = `<tr><td colspan="4" class="lp-msg ${e.setup ? '' : 'err'}">${e.setup ? 'Nothing recorded yet — run the one-time setup above.' : yrEsc(e.message)}</td></tr>`; return; }
+      const chosen = rows.filter(r => r.chosen);
+      const kiosk = rows.filter(r => r.mode === 'kiosk').length;
+      document.getElementById('yr-count-badge').textContent = `${rows.length} survey${rows.length === 1 ? '' : 's'}`;
+      document.getElementById('yr-stats').innerHTML = [
+        ['Surveys', rows.length, ''], ['Drinks chosen', chosen.length, rows.length ? Math.round(100 * chosen.length / rows.length) + '% finish rate' : ''],
+        ['At the cart', kiosk, 'kiosk'], ['Online', rows.length - kiosk, 'inspiration'],
+      ].map(([l, v, sub]) => `<div class="stat-card"><div class="stat-card-label">${l}</div><div class="stat-card-value">${v}</div>${sub ? `<div class="stat-card-sub">${sub}</div>` : ''}</div>`).join('');
+
+      const bars = (host, counts, labelFn) => {
+        const list = Object.entries(counts).sort((a, b) => b[1] - a[1]).slice(0, 8);
+        const max = list.length ? list[0][1] : 1;
+        document.getElementById(host).innerHTML = list.length ? list.map(([k, n]) => `<div class="b"><span>${yrEsc(labelFn(k))}</span><div><i style="width:${Math.round(100 * n / max)}%"></i></div><span>${n}</span></div>`).join('') : '<div class="lp-hint">No data yet.</div>';
+      };
+      const fl = {}; rows.forEach(r => ((r.answers && r.answers.flavors) || []).forEach(f => { fl[f] = (fl[f] || 0) + 1; }));
+      bars('yr-flavors', fl, k => (yrCat.FLAVOR_FAMILIES[k] || {}).label || k);
+      // ingredients guests chose that aren't in the on-hand list = ideas for what to stock / add to the menu
+      const off = {}; chosen.forEach(r => { const c = r.chosen; const t = yrCat.templateById[c.template];
+        [t && t.base, c.milk, c.foam, c.topping, ...(c.flavors || []).map(f => f.id)].filter(Boolean).forEach(id => { if (yrCat.byId[id] && !yrOnHand.has(id)) off[id] = (off[id] || 0) + 1; }); });
+      bars('yr-offmenu', off, k => (yrCat.byId[k] || {}).name || k);
+
+      body.innerHTML = chosen.length ? chosen.slice(0, 100).map(r => {
+        const c = r.chosen, t = yrCat.templateById[c.template];
+        let lines = '';
+        try { lines = yrEngine.recipeLines({ ...c, temp: c.temp || (t && t.temp) }).map(l => yrEsc(l.text)).join(' · '); } catch (e) { lines = ''; }
+        const when = new Date(r.chosen_at || r.created_at);
+        return `<tr><td style="white-space:nowrap">${when.toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}<br><span style="color:#aaa">${when.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' })}</span></td>
+          <td>${r.mode === 'kiosk' ? 'Cart' : 'Online'}</td>
+          <td><b>${yrEsc(r.drink_name || c.name || '—')}</b><br><span style="color:#999">${yrEsc(t ? t.name : c.template)}${r.tweaks ? ` · ${r.tweaks} tweak${r.tweaks > 1 ? 's' : ''}` : ''}</span></td>
+          <td class="yr-recipe">${lines}</td></tr>`;
+      }).join('') : '<tr><td colspan="4"><div class="lp-hint">No drinks chosen in this period yet.</div></td></tr>';
     }
 
     async function loadLanding() {
