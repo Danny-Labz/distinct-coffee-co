@@ -19,11 +19,11 @@
 //   • quantities stay inside each template's bounds; floral/strong syrups are capped
 // ─────────────────────────────────────────────────────────────────────────────
 import {
-  INGREDIENTS, TEMPLATES, FLAVOR_DIMS, FLAVOR_FAMILIES, AVOID_TAGS, CLASHES, GOOD_PAIRS,
+  INGREDIENTS, TEMPLATES, FLAVOR_DIMS, FLAVOR_FAMILIES, AVOID_TAGS, CLASHES, GOOD_PAIRS, SKIP_SPECIFIC,
   byId, templateById, DEFAULT_ON_HAND, CATALOG_VERSION,
 } from './catalog.js';
 
-export const ENGINE_VERSION = 'rules-v1';
+export const ENGINE_VERSION = 'rules-v2';
 export const WEIGHTS = { taste_match: 0.35, flavor_harmony: 0.25, recipe_balance: 0.2, novelty_fit: 0.1, operational_fit: 0.1 };
 
 const STEP = [10, 30, 50, 70, 90];                       // 5-step answers → 0..100
@@ -39,14 +39,25 @@ const MILK_ORDER = ['whole_milk', 'oat_milk', 'two_percent', 'almond_milk', 'soy
 // ───────────────────────────── survey → profile ─────────────────────────────
 /**
  * answers: { temp:'iced'|'hot'|'either', base:'espresso'|'matcha'|'cold_brew'|'any', sweetness:1-5,
- *            strength:1-5, flavors:[family…], texture:'light'|'creamy'|'foam', milk:<milk id>|'none'|'any',
- *            avoid:[avoid…], adventure:1-3 }
+ *            strength:1-5 (coffee boldness, or matcha intensity), flavors:[family…], skip:[family|specific…],
+ *            texture:'light'|'creamy'|'foam', milk:<milk id>|'none'|'any', avoid:[allergen…],
+ *            caffeine:'regular'|'reduced'|'free', adventure:1-3 }
  */
 export function profileFromAnswers(a = {}) {
   const sweetStep = clamp(Math.round(a.sweetness || 3), 1, 5);
   const strengthStep = clamp(Math.round(a.strength || 3), 1, 5);
   const adventure = clamp(Math.round(a.adventure || 2), 1, 3);
   const avoid = (a.avoid || []).filter(x => x !== 'none');
+  const preferred = (a.flavors || []).filter(f => FLAVOR_FAMILIES[f]).slice(0, 3);
+  // dislikes: whole families (skip anything led by that flavor) + specific ingredients. Never overrides a loved family.
+  const skip = (a.skip || []).filter(x => (FLAVOR_FAMILIES[x] && !preferred.includes(x)) || SKIP_SPECIFIC[x]);
+  const skipFamilies = skip.filter(x => FLAVOR_FAMILIES[x]);
+  const dislikedIds = new Set(skip.flatMap(x => SKIP_SPECIFIC[x] ? SKIP_SPECIFIC[x].ids : []));
+  for (const f of skipFamilies) {
+    const dim = FLAVOR_FAMILIES[f].dim;
+    for (const i of INGREDIENTS) if (['syrup', 'sauce', 'puree', 'sweetener', 'topping', 'foam'].includes(i.role) && (i.flavors[dim] || 0) >= 0.5) dislikedIds.add(i.id);
+  }
+  const caffeine = ['reduced', 'free'].includes(a.caffeine) ? a.caffeine : avoid.includes('caffeine') ? 'reduced' : 'regular';
   return {
     schema: 1,
     temperature: ['iced', 'hot'].includes(a.temp) ? a.temp : 'either',
@@ -55,10 +66,11 @@ export function profileFromAnswers(a = {}) {
     coffee_intensity: STEP[strengthStep - 1], strength_step: strengthStep,
     creaminess: a.texture === 'light' ? 25 : a.texture === 'foam' ? 70 : 75,
     texture: ['light', 'creamy', 'foam'].includes(a.texture) ? a.texture : 'creamy',
-    preferred_flavors: (a.flavors || []).filter(f => FLAVOR_FAMILIES[f]).slice(0, 3),
+    preferred_flavors: preferred,
+    disliked_flavors: skipFamilies, disliked_specific: skip.filter(x => SKIP_SPECIFIC[x]), disliked_ingredient_ids: [...dislikedIds],
     milk_preference: a.milk && (a.milk === 'none' || byId[a.milk]?.role === 'milk') ? a.milk : 'any',
     allergen_exclusions: avoid.filter(x => AVOID_TAGS[x]),
-    less_caffeine: avoid.includes('caffeine'),
+    caffeine, less_caffeine: caffeine === 'reduced', decaf: caffeine === 'free',
     adventurousness: (adventure - 1) * 50, adventure,
   };
 }
@@ -146,7 +158,12 @@ function pick(list, scoreFn, min = -Infinity) {
 
 /** Build + validate one drink. Returns null if it breaks any rule. */
 function build(t, flavorIds, profile, ctx, extra = {}) {
-  const base = byId[t.base];
+  let base = byId[t.base];
+  if (profile.decaf) {
+    if (t.base !== 'espresso') return null;                         // matcha / cold brew always contain caffeine
+    if (ctx.usable(byId.decaf_espresso)) base = byId.decaf_espresso;
+    else if (!ctx.allowCaffeinatedFallback) return null;
+  }
   if (!ctx.usable(base)) return null;
   if (profile.less_caffeine && t.id === 'cortado') return null;
   const mc = chooseMilk(t, profile, ctx);
@@ -163,6 +180,8 @@ function build(t, flavorIds, profile, ctx, extra = {}) {
   for (let a = 0; a < flavors.length; a++) for (let b = a + 1; b < flavors.length; b++) {
     if (CLASH.has(pairKey(flavors[a].ing.id, flavors[b].ing.id))) return null;
     if (flavors[a].ing.role === flavors[b].ing.role && flavors[a].ing.role !== 'syrup') return null;   // one sauce / one purée max
+    if (cosine(flavors[a].ing.flavors, flavors[b].ing.flavors) > 0.93) return null;                     // two of the same flavor isn't a pairing
+    if (flavors[a].ing.lowSugar || flavors[b].ing.lowSugar) return null;                                // sugar-free stands alone
   }
   flavors.sort((a, b) => b.aff - a.aff);
   // when they named flavors, every syrup must earn its place: on-profile itself, or a proven partner of the lead
@@ -189,9 +208,12 @@ function build(t, flavorIds, profile, ctx, extra = {}) {
     if (extra.toppingId) topping = tops.find(x => x.id === extra.toppingId) || null;
     else {
       const need = profile.adventure >= 3 ? 0.45 : 0.75;
+      // best topping = one that brings in a loved flavor the syrups don't already carry (e.g. a cinnamon accent)
+      const covered = new Set(prefs.filter(d => flavors.some(fl => (fl.ing.flavors[d] || 0) >= 0.5)));
       topping = pick(tops, i => {
-        const f = flavorScore(i) + flavors.reduce((m, fl) => Math.max(m, cosine(i.flavors, fl.ing.flavors)), 0) * 0.5;
-        return f + (profile.adventure >= 3 ? (i.novelty || 0) * 0.2 : 0);
+        const gain = prefs.filter(d => !covered.has(d) && (i.flavors[d] || 0) >= 0.6).length;
+        const f = gain * 0.9 + flavorScore(i) * 0.55 + flavors.reduce((m, fl) => Math.max(m, cosine(i.flavors, fl.ing.flavors)), 0) * 0.35;
+        return f + (profile.adventure >= 3 ? (i.novelty || 0) * 0.2 : 0) - (profile.adventure === 1 ? (i.novelty || 0) * 0.4 : 0);
       }, need);
       if (topping && topping.acidic && milk && DAIRY_STYLE.has(milk.id)) topping = null;
     }
@@ -202,6 +224,7 @@ function build(t, flavorIds, profile, ctx, extra = {}) {
   let pumps = t.pumps[step - 1];
   if (foam && foam.flavors.sweet >= 0.4) pumps = Math.max(0.5, pumps - 0.5);
   if (!flavors.length && step > 1) return null;                    // a sweet answer needs something sweet
+  if (flavors.length === 2 && pumps < 2) return null;              // too little sweetness to split between two flavors
   const lines = allocate(flavors, pumps, t);
   const pumpTotal = lines.reduce((s2, l) => s2 + l.pumpEq, 0);
   if (pumpTotal > t.sizeOz / 2) return null;
@@ -221,13 +244,17 @@ function build(t, flavorIds, profile, ctx, extra = {}) {
   const creamEst = clamp((milk ? milk.creamy * 100 * Math.min(1, milkOz / 8) : 4) + (foam ? 30 : 0) + (t.id === 'cappuccino' ? 15 : 0));
 
   // ── score components (0–100 each) ──
-  const intensityTarget = t.base === 'matcha' && profile.base_preference === 'matcha' ? intensityEst : profile.coffee_intensity;
+  const intensityTarget = profile.coffee_intensity;               // boldness question (asked as "matcha intensity" for matcha)
   let taste = 100 - (0.35 * Math.abs(sweetEst - profile.sweetness) + 0.35 * Math.abs(intensityEst - intensityTarget) + 0.3 * Math.abs(creamEst - profile.creaminess));
-  const main = mainVector(lines, foam);
+  const main = mainVector(lines, foam, topping);
   if (prefs.length) {
+    // how many of the flavors they love actually come through (a topping can carry one as an accent)
     const hit = prefs.filter(d => main[d] >= 0.4).length / prefs.length;
-    taste += hit * 24 - 14;
+    taste += hit * 30 - 18;
   }
+  // priorities: what they said matters more than what we could add
+  if (profile.base_preference === 'any' && t.base === 'matcha' && profile.strength_step >= 4 && !prefs.length) taste -= 6;
+  if (profile.base_preference === 'any' && t.base === 'matcha' && profile.strength_step >= 4 && prefs.some(d => ['chocolate', 'caramel', 'nutty', 'spiced'].includes(d))) taste -= 14;
   if (!t.texture.includes(profile.texture)) taste -= 8;
   if (profile.texture === 'foam' && (foam || t.id === 'cappuccino')) taste += 6;
   if (t.minStrength && profile.strength_step < t.minStrength) taste -= 18;
@@ -249,6 +276,7 @@ function build(t, flavorIds, profile, ctx, extra = {}) {
   const tNovelty = { shaken_espresso: 0.25, cortado: 0.2, matcha_latte: 0.15, iced_matcha: 0.15 }[t.id] || 0;
   const novelty = clamp((novItems.length ? novItems.reduce((s2, i) => s2 + (i.novelty || 0.2), 0) / novItems.length : 0) * 0.85 + tNovelty, 0, 1);
   const noveltyFit = clamp(100 - 120 * Math.abs(novelty - profile.adventurousness / 100));
+  if (profile.adventure === 1) taste -= novItems.filter(i => (i.novelty || 0) >= 0.5).length * 9;   // "keep it classic" means familiar
 
   const offMenu = [base, milk, ...novItems].filter(Boolean).filter(i => !i.core).map(i => i.id);
   const operational = clamp(100 - 4 * components - (ctx.mode === 'online' ? offMenu.length * (profile.adventure >= 3 ? 1 : 3) : 0));
@@ -265,7 +293,7 @@ function build(t, flavorIds, profile, ctx, extra = {}) {
     flavors: lines.map(({ id, qty, unit }) => ({ id, qty, unit })),
     foam: foam ? foam.id : null, topping: topping ? topping.id : null,
     attributes: { sweetness: Math.round(sweetEst), intensity: Math.round(intensityEst), creaminess: Math.round(creamEst) },
-    vector, main, novelty: Math.round(novelty * 100) / 100, score, breakdown,
+    vector, main, novelty: Math.round(novelty * 100) / 100, score, breakdown, decaf: base.id === 'decaf_espresso' || undefined,
     substitution: mc.substitution || null,
     off_menu: offMenu,
     status: ctx.mode === 'kiosk' ? 'ready' : 'concept',
@@ -300,10 +328,12 @@ function drinkVector(t, base, milk, milkOz, lines, foam, topping, shots, scoops,
 }
 
 /** Flavor of just the added flavors (+ foam): what the guest will taste as "the flavor". */
-function mainVector(lines, foam) {
+function mainVector(lines, foam, topping) {
   const v = Object.fromEntries(FLAVOR_DIMS.map(d => [d, 0]));
   for (const l of lines) for (const d of FLAVOR_DIMS) v[d] += (byId[l.id].flavors[d] || 0) * l.pumpEq;
   if (foam) for (const d of FLAVOR_DIMS) v[d] += (foam.flavors[d] || 0) * 0.8;
+  const lead = Math.max(1, ...lines.map(l => l.pumpEq));
+  if (topping) for (const d of FLAVOR_DIMS) v[d] += (topping.flavors[d] || 0) * 0.45 * lead;   // an accent, not the lead
   const max = Math.max(...FLAVOR_DIMS.filter(d => d !== 'sweet' && d !== 'creamy').map(d => v[d]), 1e-6);
   for (const d of FLAVOR_DIMS) v[d] = Math.round(Math.min(1, v[d] / max) * 100) / 100;
   return v;
@@ -315,7 +345,13 @@ function recipeKey(r) {
 
 // ───────────────────────────── generate + rank ──────────────────────────────
 export function generateRecommendations(profile, opts = {}) {
-  const ctx = makeContext(profile, opts);
+  let ctx = makeContext(profile, opts);
+  if (profile.decaf && !ctx.usable(byId.decaf_espresso)) {
+    // no decaf available: fall back to our lightest options, and say so plainly
+    profile = { ...profile, decaf: false, caffeine: 'reduced' };
+    const notes = ['We don’t have decaf right now, so these are our lightest-caffeine options.'];
+    ctx = makeContext(profile, opts); ctx.notes.push(...notes);
+  }
   const count = opts.count || 3;
 
   // 1. templates that fit temperature + base
@@ -411,16 +447,16 @@ export function generateRecommendations(profile, opts = {}) {
   }
   for (const f of profile.preferred_flavors) {
     const dim = FLAVOR_FAMILIES[f].dim, label = FLAVOR_FAMILIES[f].label.toLowerCase();
-    const exists = INGREDIENTS.some(i => FLAVOR_ROLES.has(i.role) && (i.flavors[dim] || 0) >= 0.6 && ctx.usable(i));
+    const exists = INGREDIENTS.some(i => (FLAVOR_ROLES.has(i.role) || i.role === 'topping') && (i.flavors[dim] || 0) >= 0.6 && ctx.usable(i));
     if (exists) continue;
-    const anyAtAll = INGREDIENTS.some(i => FLAVOR_ROLES.has(i.role) && (i.flavors[dim] || 0) >= 0.6 && (ctx.mode === 'online' || ctx.onHand.has(i.id)));
+    const anyAtAll = INGREDIENTS.some(i => (FLAVOR_ROLES.has(i.role) || i.role === 'topping') && (i.flavors[dim] || 0) >= 0.6 && (ctx.mode === 'online' || ctx.onHand.has(i.id)));
     ctx.notes.push(anyAtAll
       ? `Our ${label} flavors don't fit what you avoid, so these lean on your other picks.`
       : `We don't have a ${label} flavor at the cart today — these lean on your other picks.`);
   }
   return {
     engine_version: ENGINE_VERSION, catalog_version: CATALOG_VERSION, mode: ctx.mode,
-    considered: seen.size, notes: [...new Set(ctx.notes)], recommendations,
+    considered: seen.size, notes: [...new Set(ctx.notes)], recommendations, identity: tasteIdentity(profile),
   };
 }
 
@@ -430,7 +466,7 @@ const plural = (q, w) => `${fmt(q)} ${w}${q > 1 ? 's' : ''}`;
 
 export function recipeLines(r) {
   const out = [];
-  if (r.shots) out.push({ id: 'espresso', text: `${plural(r.shots, 'shot')} Espresso`, stage: 'base' });
+  if (r.shots) out.push({ id: r.decaf ? 'decaf_espresso' : 'espresso', text: `${plural(r.shots, 'shot')} ${r.decaf ? 'Decaf Espresso' : 'Espresso'}`, stage: 'base' });
   if (r.scoops) out.push({ id: 'matcha', text: `${plural(r.scoops, 'scoop')} Ceremonial Matcha`, stage: 'base' });
   if (r.baseOz) out.push({ id: 'cold_brew', text: `${fmt(r.baseOz)} oz Cold Brew`, stage: 'base' });
   for (const f of r.flavors) {
@@ -503,12 +539,91 @@ export function nameIdeas(r) {
 
 function finalize(r, profile, ctx, rank) {
   const lines = recipeLines(r);
-  return {
+  const out = {
     ...r, rank: rank + 1,
     lines, method: METHOD[r.template],
     reasons: reasonsFor(r, profile, ctx),
     names: nameIdeas(r),
   };
+  out.why = explain(out, profile);
+  return out;
+}
+
+// ───────────────────────────── the reveal: why + taste identity ─────────────
+const short = id => byId[id].name.replace(/ (Syrup|Sauce|Purée|Dust|Powder)$/, '').replace(/^Flaky /, '').toLowerCase();
+const listJoin = arr => arr.length <= 1 ? (arr[0] || '') : arr.slice(0, -1).join(', ') + ' and ' + arr[arr.length - 1];
+const BOLD = ['just a hint of coffee', 'smooth, easygoing coffee', 'coffee and flavor in harmony', 'espresso-forward coffee', 'rich, intense coffee'];
+const BOLD_MATCHA = ['a whisper of matcha', 'soft, mellow matcha', 'balanced matcha', 'pronounced matcha', 'deep, grassy matcha'];
+const SWEET = ['barely-there sweetness', 'a light touch of sweetness', 'balanced sweetness', 'a sweeter cup', 'dessert-level sweetness'];
+const TOPPING_PHRASE = {
+  cinnamon: 'a subtle dusting of cinnamon', cocoa: 'a dusting of cocoa', caramel_drizzle: 'a caramel drizzle', sea_salt: 'a pinch of flaky sea salt',
+  nutmeg: 'a touch of nutmeg', orange_zest: 'fresh orange zest', dried_lavender: 'a few lavender buds', crushed_pistachio: 'crushed pistachio',
+};
+const MOOD = {
+  chocolate: 'rich chocolate', caramel: 'buttery caramel', vanilla: 'soft vanilla', nutty: 'toasty, nutty notes', floral: 'delicate florals',
+  fruity: 'bright fruit', spiced: 'warm, comforting spice', citrus: 'a pop of citrus',
+};
+
+/** One sentence on why this drink fits them — built only from the locked recipe + their answers. */
+export function explain(r, profile) {
+  const base = r.decaf ? 'decaf espresso' : r.base === 'matcha' ? 'ceremonial matcha' : r.base === 'cold_brew' ? 'slow-steeped cold brew'
+    : r.shots >= 3 ? 'a bold triple shot of espresso' : r.shots === 1 ? 'a smooth single shot' : 'rich espresso';
+  const fl = r.flavors.map(f => short(f.id));
+  const milk = r.milk ? `${profile.texture === 'creamy' && r.milkOz > 3 ? 'silky ' : r.milkOz <= 3 ? 'a splash of ' : ''}${byId[r.milk].name.toLowerCase()}` : null;
+  const parts = [...fl, ...(milk ? [milk] : [])];
+  let made = `We paired ${base}${parts.length ? ' with ' + listJoin(parts) : ''}`;
+  const fin = [];
+  if (r.foam) fin.push(`a cloud of ${byId[r.foam].name.replace(/ Cold Foam$/, '').toLowerCase()} foam`);
+  if (r.topping) fin.push(TOPPING_PHRASE[r.topping] || short(r.topping));
+  if (fin.length) made += `, then finished it with ${listJoin(fin)}`;
+  const bold = r.base === 'matcha' ? BOLD_MATCHA : BOLD;
+  const moods = profile.preferred_flavors.filter(f => (r.main || r.vector)[FLAVOR_FAMILIES[f].dim] >= 0.4).map(f => MOOD[f]);
+  const because = [bold[profile.strength_step - 1], SWEET[profile.sweet_step - 1], ...moods];
+  let s = `${made} — because you enjoy ${listJoin(because)}.`;
+  if (profile.adventure === 1) s += ' Familiar flavors, done carefully.';
+  else if (profile.adventure === 3 && r.novelty >= 0.45) s += ' With a little something you might not expect.';
+  return s;
+}
+
+const ARCHETYPES = {
+  ritualist: { title: 'The Green Ritualist', tag: 'Matcha, made with intention.' },
+  explorer: { title: 'The Explorer', tag: 'New flavors are the whole point.' },
+  purist: { title: 'The Purist', tag: 'You want to taste the coffee.' },
+  nightowl: { title: 'The Night Owl', tag: 'Bold coffee, a little indulgence.' },
+  wanderer: { title: 'The Garden Wanderer', tag: 'Bright, floral, a little unexpected.' },
+  indulger: { title: 'The Indulger', tag: 'Coffee as a treat — and why not.' },
+  easygoer: { title: 'The Easygoer', tag: 'Smooth, mellow, easy to love.' },
+  cloud: { title: 'The Cloud Chaser', tag: 'Cold, creamy, foam on top.' },
+  balancer: { title: 'The Balancer', tag: 'Everything in harmony.' },
+};
+
+/** A fun, shareable read of their taste — the first beat of the reveal. */
+export function tasteIdentity(profile) {
+  const p = profile, fav = p.preferred_flavors;
+  const bright = fav.filter(f => ['floral', 'fruity', 'citrus'].includes(f)).length;
+  let key = 'balancer';
+  if (p.base_preference === 'matcha') key = 'ritualist';
+  else if (p.adventure === 3 && (bright || fav.length >= 2)) key = 'explorer';
+  else if (bright >= 1 && bright >= fav.length - bright) key = 'wanderer';
+  else if (p.strength_step >= 4 && p.sweet_step <= 2) key = 'purist';
+  else if (p.strength_step >= 4) key = 'nightowl';
+  else if (p.sweet_step >= 4) key = 'indulger';
+  else if (p.texture === 'foam' && p.temperature === 'iced') key = 'cloud';
+  else if (p.strength_step <= 2) key = 'easygoer';
+  const intensity = p.base_preference === 'matcha'
+    ? ['a whisper of matcha', 'soft, mellow matcha', 'balanced matcha', 'pronounced matcha', 'deep, grassy matcha'][p.strength_step - 1]
+    : ['gentle coffee', 'smooth, easygoing coffee', 'well-balanced coffee', 'bold coffee', 'rich, intense coffee'][p.strength_step - 1];
+  const sweet = p.sweet_step >= 3 && fav.length >= 2 ? (p.sweet_step >= 4 ? 'indulgent, layered sweetness' : 'layered sweetness')
+    : ['barely-there sweetness', 'a light touch of sweetness', 'balanced sweetness', 'a sweeter cup', 'dessert-level sweetness'][p.sweet_step - 1];
+  const moods = fav.map(f => ({ chocolate: 'rich', caramel: 'buttery', vanilla: 'soft', nutty: 'toasty', floral: 'floral', fruity: 'fruity', spiced: 'warm', citrus: 'bright' }[f]));
+  const flavorBit = moods.length ? `${listJoin([...new Set(moods)])}${moods.length === 1 && ['rich', 'warm', 'buttery', 'toasty', 'soft'].includes(moods[0]) ? ', comforting' : ''} flavors` : 'whatever the moment calls for';
+  let line = `You gravitate toward ${intensity}, ${sweet} and ${flavorBit}`;
+  line += p.texture === 'foam' ? ', with a cloud of foam on top.' : p.texture === 'creamy' ? ', with a silky, creamy texture.' : ', kept light and clean.';
+  line += [' You know what you love.', ' You like a little twist.', " You're here to explore."][p.adventure - 1];
+  const traits = [
+    ['Boldness', p.coffee_intensity], ['Sweetness', p.sweetness], ['Creaminess', p.creaminess], ['Adventure', p.adventurousness || 8],
+  ];
+  return { key, ...ARCHETYPES[key], line, traits, notes: fav.map(f => FLAVOR_FAMILIES[f].label) };
 }
 
 // ───────────────────────────── tweak an existing drink ──────────────────────
@@ -552,13 +667,13 @@ const unb64 = s => { s = s.replace(/-/g, '+').replace(/_/g, '/'); return typeof 
 // compact array form keeps the QR code small: [version, name, template, shots, scoops, baseOz, milk, milkOz, [[id,qty,unit]…], foam, topping]
 const UNIT = { pump: 'p', oz: 'o', tsp: 't' }, UNIT_BACK = { p: 'pump', o: 'oz', t: 'tsp' };
 export function encodeRecipe(r, name) {
-  return b64(JSON.stringify([2, (name || '').slice(0, 40), r.template, r.shots || 0, r.scoops || 0, r.baseOz || 0, r.milk || 0, r.milkOz || 0, r.flavors.map(f => [f.id, f.qty, UNIT[f.unit] || 'p']), r.foam || 0, r.topping || 0]));
+  return b64(JSON.stringify([2, (name || '').slice(0, 40), r.template, r.shots || 0, r.scoops || 0, r.baseOz || 0, r.milk || 0, r.milkOz || 0, r.flavors.map(f => [f.id, f.qty, UNIT[f.unit] || 'p']), r.foam || 0, r.topping || 0, r.decaf ? 1 : 0]));
 }
 export function decodeRecipe(code) {
   try {
     const a = JSON.parse(unb64(code));
     if (!Array.isArray(a) || a[0] !== 2) return null;
-    const o = { n: a[1], t: a[2], s: a[3], c: a[4], b: a[5], m: a[6] || null, mo: a[7], f: (a[8] || []).map(([id, q, u]) => [id, q, UNIT_BACK[u] || 'pump']), fo: a[9] || null, tp: a[10] || null };
+    const o = { n: a[1], t: a[2], s: a[3], c: a[4], b: a[5], m: a[6] || null, mo: a[7], f: (a[8] || []).map(([id, q, u]) => [id, q, UNIT_BACK[u] || 'pump']), fo: a[9] || null, tp: a[10] || null, d: !!a[11] };
     const t = templateById[o.t];
     if (!t) return null;
     const ok = id => !id || byId[id];
@@ -567,7 +682,7 @@ export function decodeRecipe(code) {
       template: t.id, templateName: t.name, temp: t.temp, sizeOz: t.sizeOz, base: t.base,
       shots: o.s || null, scoops: o.c || null, baseOz: o.b || null, milk: o.m || null, milkOz: o.mo || 0,
       flavors: (o.f || []).slice(0, 3).map(([id, qty, unit]) => ({ id, qty: clamp(+qty || 0, 0, 8), unit: ['pump', 'oz', 'tsp'].includes(unit) ? unit : 'pump' })),
-      foam: o.fo || null, topping: o.tp || null,
+      foam: o.fo || null, topping: o.tp || null, decaf: o.d || undefined,
     };
     r.key = recipeKey(r);
     r.lines = recipeLines(r); r.method = METHOD[t.id];

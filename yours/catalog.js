@@ -37,7 +37,25 @@ export const AVOIDS = {
   soy: { label: 'Soy' },
   gluten: { label: 'Gluten' },
   coconut: { label: 'Coconut' },
-  caffeine: { label: 'Less caffeine' },     // soft: single shot / lighter base, never a "caffeine-free" claim
+};
+
+/** Caffeine preference (separate from allergies). 'free' uses decaf espresso when it's available. */
+export const CAFFEINE = {
+  regular: { label: 'Regular', sub: 'Full strength' },
+  reduced: { label: 'Reduced', sub: 'Lighter on caffeine' },
+  free: { label: 'Caffeine-free', sub: 'Decaf, where available' },
+};
+
+/** Specific flavors people often want to skip (on top of whole families). → ingredient ids excluded. */
+export const SKIP_SPECIFIC = {
+  cinnamon: { label: 'Cinnamon', ids: ['cinnamon', 'cinnamon_dolce', 'pumpkin_spice', 'cookie_butter'] },
+  hazelnut: { label: 'Hazelnut', ids: ['hazelnut', 'toffee_nut'] },
+  coconut_flavor: { label: 'Coconut', ids: ['coconut_syrup', 'coconut_milk'] },
+  lavender: { label: 'Lavender', ids: ['lavender', 'dried_lavender'] },
+  rose: { label: 'Rose', ids: ['rose'] },
+  peppermint: { label: 'Mint', ids: ['peppermint'] },
+  honey: { label: 'Honey', ids: ['honey'] },
+  salt: { label: 'Salty-sweet', ids: ['salted_caramel', 'salted_cream_foam', 'sea_salt'] },
 };
 
 // helper: build a flavor object with zeros for missing dims
@@ -52,6 +70,7 @@ const fl = o => Object.fromEntries(FLAVOR_DIMS.map(d => [d, o[d] || 0]));
  */
 export const INGREDIENTS = [
   // ── bases ──
+  { id: 'decaf_espresso', name: 'Decaf Espresso', role: 'base', decafOf: 'espresso', temps: ['hot', 'iced'], allergens: [], caffeine: 'none', flavors: fl({ roasted: 0.9, chocolate: 0.25, earthy: 0.3 }) },
   { id: 'espresso', name: 'Espresso', role: 'base', core: true, temps: ['hot', 'iced'], allergens: [], caffeine: 'high', flavors: fl({ roasted: 1, chocolate: 0.25, earthy: 0.3 }) },
   { id: 'cold_brew', name: 'Cold Brew', role: 'base', core: true, temps: ['iced'], allergens: [], caffeine: 'high', flavors: fl({ roasted: 0.8, chocolate: 0.35, earthy: 0.2 }) },
   { id: 'matcha', name: 'Ceremonial Matcha', role: 'base', core: true, temps: ['hot', 'iced'], allergens: [], caffeine: 'medium', flavors: fl({ earthy: 1, floral: 0.15 }) },
@@ -138,7 +157,8 @@ export const GOOD_PAIRS = [
   ['vanilla', 'lavender'], ['honey', 'lavender'], ['white_mocha', 'raspberry'], ['white_mocha', 'strawberry_puree'],
   ['vanilla', 'strawberry_puree'], ['brown_sugar', 'cinnamon_dolce'], ['maple', 'cinnamon_dolce'], ['caramel', 'hazelnut'],
   ['vanilla', 'cardamom'], ['honey', 'cardamom'], ['white_mocha', 'pistachio'], ['vanilla', 'coconut_syrup'], ['mocha', 'coconut_syrup'],
-  ['toasted_marshmallow', 'mocha'], ['dark_chocolate', 'hazelnut'], ['dark_chocolate', 'orange'], ['dark_chocolate', 'raspberry'], ['dark_chocolate', 'peppermint'], ['dark_chocolate', 'coconut_syrup'], ['toasted_marshmallow', 'dark_chocolate'], ['honey', 'rose'], ['vanilla', 'blueberry_puree'], ['mango_puree', 'coconut_syrup'],
+  ['toasted_marshmallow', 'mocha'], ['mocha', 'caramel'], ['mocha', 'salted_caramel'], ['dark_chocolate', 'caramel'], ['caramel', 'cinnamon_dolce'],
+  ['mocha', 'cinnamon_dolce'], ['dark_chocolate', 'cinnamon_dolce'], ['vanilla', 'cinnamon_dolce'], ['vanilla', 'hazelnut'], ['vanilla', 'mocha'], ['dark_chocolate', 'hazelnut'], ['dark_chocolate', 'orange'], ['dark_chocolate', 'raspberry'], ['dark_chocolate', 'peppermint'], ['dark_chocolate', 'coconut_syrup'], ['toasted_marshmallow', 'dark_chocolate'], ['honey', 'rose'], ['vanilla', 'blueberry_puree'], ['mango_puree', 'coconut_syrup'],
 ];
 
 /**

@@ -1,7 +1,7 @@
 // netlify/functions/yours-log.js
 // PUBLIC: records a Distinct. Yours survey + the drink the guest picked (no personal details).
 //   { action:'create', mode, event_id?, answers, profile, recommendations, … } → { id, token }
-//   { action:'choose', id, token, name, tweaks, chosen }                      → { ok }
+//   { action:'choose', id, token, name, tweaks, chosen, ai_copy, originals:{opt_in, display} } → { ok }
 // The token returned by 'create' is required to update that same row, so one browser can't
 // overwrite another's record. Table: yours_creations (RLS on, no public policies; service key here).
 const crypto = require('crypto');
@@ -34,6 +34,7 @@ exports.handler = async (event) => {
         answers: obj(body.answers), profile: obj(body.profile),
         notes: Array.isArray(body.notes) ? body.notes.slice(0, 6).map(n => String(n).slice(0, 200)) : null,
         recommendations: Array.isArray(body.recommendations) ? body.recommendations.slice(0, 5) : null,
+        identity: str(body.identity, 30),
         token,
       };
       const res = await fetch(`${SUPABASE_URL}/rest/v1/yours_creations?select=id`, { method: 'POST', headers: db({ Prefer: 'return=representation' }), body: JSON.stringify(row) });
@@ -48,7 +49,12 @@ exports.handler = async (event) => {
       const patch = {
         chosen, drink_name: str(body.name, 40), tweaks: Number.isFinite(+body.tweaks) ? Math.min(99, Math.max(0, +body.tweaks)) : 0,
         chosen_at: new Date().toISOString(), flavor_vector: chosen && obj(chosen.vector),
+        ai_copy: !!body.ai_copy,
       };
+      // Distinct. Originals: only an explicit, affirmative opt-in is recorded (with the display name they chose)
+      const o = obj(body.originals);
+      if (o && o.opt_in === true) Object.assign(patch, { originals_opt_in: true, originals_display: str(o.display, 24) || 'Anonymous', originals_at: new Date().toISOString() });
+      else Object.assign(patch, { originals_opt_in: false, originals_display: null, originals_at: null });
       const res = await fetch(`${SUPABASE_URL}/rest/v1/yours_creations?id=eq.${body.id}&token=eq.${body.token}`, { method: 'PATCH', headers: db({ Prefer: 'return=minimal' }), body: JSON.stringify(patch) });
       if (!res.ok) throw new Error(await res.text());
       return json(200, { ok: true });

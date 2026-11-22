@@ -35,6 +35,13 @@ create table if not exists public.yours_creations (
   customer_id       uuid,                  -- FUTURE: set when a signed-in customer creates a drink (Flavor ID)
   token             text not null          -- lets the same browser record its final choice; never exposed
 );
+-- v2 columns (taste identity, AI copy, Distinct. Originals consent) — safe to re-run
+alter table public.yours_creations add column if not exists identity          text;
+alter table public.yours_creations add column if not exists ai_copy           boolean default false;
+alter table public.yours_creations add column if not exists originals_opt_in  boolean default false;   -- explicit opt-in only
+alter table public.yours_creations add column if not exists originals_display text;                    -- 'Anonymous' or the nickname they typed
+alter table public.yours_creations add column if not exists originals_at      timestamptz;
+create index if not exists yours_creations_originals_idx on public.yours_creations (originals_opt_in) where originals_opt_in;
 create index if not exists yours_creations_created_idx  on public.yours_creations (created_at desc);
 create index if not exists yours_creations_mode_idx     on public.yours_creations (mode, created_at desc);
 create index if not exists yours_creations_event_idx    on public.yours_creations (event_id);

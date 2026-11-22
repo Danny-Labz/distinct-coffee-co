@@ -128,4 +128,44 @@ t('every answer combination returns something (no dead ends)', () => {
   assert.ok(empty / total < 0.03);
 });
 
+t("colleague's example → espresso latte with chocolate + caramel and a restrained spice accent", () => {
+  const out = gen({ temp: 'either', base: 'any', sweetness: 3, strength: 4, flavors: ['chocolate', 'caramel', 'spiced'], texture: 'creamy', milk: 'whole_milk', adventure: 1 });
+  const top = out.recommendations[0];
+  assert.equal(top.base, 'espresso');
+  assert.ok(/latte/.test(top.template), top.template);
+  const ids = ingIds(top);
+  assert.ok(ids.some(id => ['mocha', 'dark_chocolate'].includes(id)) && ids.some(id => ['caramel', 'salted_caramel'].includes(id)), ids.join());
+  assert.ok(['cinnamon', 'nutmeg'].includes(top.topping) || ids.includes('cinnamon_dolce'));
+  for (const r of out.recommendations) { assert.notEqual(r.base, 'matcha'); for (const id of ingIds(r)) assert.ok((byId[id].novelty || 0) < 0.5 || ['espresso','cold_brew','whole_milk'].includes(id), `${id} too unusual for classic`); }
+  assert.ok(/because you enjoy/.test(top.why));
+  assert.equal(out.identity.title, 'The Night Owl');
+});
+
+t('skipped flavors are never used (family + specific), even if a loved family implies them', () => {
+  const out = gen({ temp: 'either', base: 'any', sweetness: 3, strength: 3, flavors: ['spiced', 'caramel'], skip: ['cinnamon', 'nutty'], texture: 'creamy', milk: 'any', adventure: 3 });
+  for (const r of out.recommendations) for (const id of ingIds(r)) {
+    assert.ok(!['cinnamon', 'cinnamon_dolce', 'pumpkin_spice', 'cookie_butter'].includes(id), id);
+    assert.ok((byId[id].flavors.nutty || 0) < 0.5 || byId[id].role === 'milk' || byId[id].role === 'base', id);
+  }
+  const p = profileFromAnswers({ flavors: ['nutty'], skip: ['nutty'] });
+  assert.deepEqual(p.disliked_flavors, []);   // can't love and skip the same family
+});
+
+t('caffeine-free → decaf espresso only (no matcha / cold brew); falls back with a note when no decaf', () => {
+  const out = gen({ temp: 'either', base: 'any', sweetness: 3, strength: 3, flavors: ['vanilla'], texture: 'creamy', milk: 'any', caffeine: 'free', adventure: 2 });
+  assert.ok(out.recommendations.length);
+  for (const r of out.recommendations) { assert.equal(r.base, 'espresso'); assert.ok(r.decaf); assert.ok(r.lines[0].text.includes('Decaf')); }
+  const k = gen({ temp: 'hot', base: 'any', sweetness: 3, strength: 3, flavors: ['vanilla'], texture: 'creamy', milk: 'any', caffeine: 'free' }, { mode: 'kiosk', onHand: ['espresso', 'whole_milk', 'vanilla'] });
+  assert.ok(k.notes.some(n => /decaf/.test(n)));
+  for (const r of k.recommendations) assert.ok(!r.decaf);
+  const red = gen({ temp: 'hot', base: 'espresso', sweetness: 3, strength: 5, flavors: ['vanilla'], texture: 'creamy', milk: 'any', caffeine: 'reduced' });
+  for (const r of red.recommendations) if (r.shots) assert.equal(r.shots, Math.min(...templateById[r.template].shots));
+});
+
+t('every drink gets a why sentence and the profile gets a taste identity', () => {
+  const out = gen({ temp: 'iced', base: 'matcha', sweetness: 2, strength: 2, flavors: ['fruity'], texture: 'foam', milk: 'oat_milk', adventure: 3 });
+  assert.ok(out.identity.title && out.identity.line.startsWith('You gravitate toward'));
+  for (const r of out.recommendations) assert.ok(r.why.startsWith('We paired'));
+});
+
 console.log(`\n${n} tests passed`);

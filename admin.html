@@ -1456,7 +1456,7 @@
               <div><div class="lp-img-label">Most-loved flavors</div><div id="yr-flavors" class="yr-bars"></div></div>
               <div><div class="lp-img-label">Picked but not on hand <span style="text-transform:none;letter-spacing:0;color:#aaa">(ideas to stock / add to the menu)</span></div><div id="yr-offmenu" class="yr-bars"></div></div>
             </div>
-            <div class="lp-img-label" style="margin-top:18px">Recent drinks guests chose</div>
+            <div class="yr-row" style="margin-top:18px;margin-bottom:6px;justify-content:space-between"><div class="lp-img-label" style="margin:0">Recent drinks guests chose</div><label style="font-size:11px;color:#777;display:flex;gap:6px;align-items:center"><input type="checkbox" id="yr-orig-only" onchange="yrLoadCreations()"> Originals nominees only</label></div>
             <div class="table-wrap"><table id="yr-table"><thead><tr><th>When</th><th>Where</th><th>Drink</th><th>Recipe</th></tr></thead><tbody id="yr-body"></tbody></table></div>
           </div>
         </details>
@@ -4199,12 +4199,13 @@
       let rows = [];
       try { rows = (await yrApi({ action: 'creations', days: +document.getElementById('yr-days').value, mode: document.getElementById('yr-mode').value })).rows || []; }
       catch (e) { if (e.setup) yrShowSetup(); body.innerHTML = `<tr><td colspan="4" class="lp-msg ${e.setup ? '' : 'err'}">${e.setup ? 'Nothing recorded yet — run the one-time setup above.' : yrEsc(e.message)}</td></tr>`; return; }
-      const chosen = rows.filter(r => r.chosen);
+      const chosen = rows.filter(r => r.chosen && (!document.getElementById('yr-orig-only').checked || r.originals_opt_in));
       const kiosk = rows.filter(r => r.mode === 'kiosk').length;
       document.getElementById('yr-count-badge').textContent = `${rows.length} survey${rows.length === 1 ? '' : 's'}`;
       document.getElementById('yr-stats').innerHTML = [
         ['Surveys', rows.length, ''], ['Drinks chosen', chosen.length, rows.length ? Math.round(100 * chosen.length / rows.length) + '% finish rate' : ''],
         ['At the cart', kiosk, 'kiosk'], ['Online', rows.length - kiosk, 'inspiration'],
+        ['Originals nominees', rows.filter(r => r.originals_opt_in).length, 'opted in to be featured'],
       ].map(([l, v, sub]) => `<div class="stat-card"><div class="stat-card-label">${l}</div><div class="stat-card-value">${v}</div>${sub ? `<div class="stat-card-sub">${sub}</div>` : ''}</div>`).join('');
 
       const bars = (host, counts, labelFn) => {
@@ -4226,7 +4227,7 @@
         const when = new Date(r.chosen_at || r.created_at);
         return `<tr><td style="white-space:nowrap">${when.toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}<br><span style="color:#aaa">${when.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' })}</span></td>
           <td>${r.mode === 'kiosk' ? 'Cart' : 'Online'}</td>
-          <td><b>${yrEsc(r.drink_name || c.name || '—')}</b><br><span style="color:#999">${yrEsc(t ? t.name : c.template)}${r.tweaks ? ` · ${r.tweaks} tweak${r.tweaks > 1 ? 's' : ''}` : ''}</span></td>
+          <td><b>${yrEsc(r.drink_name || c.name || '—')}</b>${r.originals_opt_in ? `<br><span class="lp-badge custom" title="Opted in ${r.originals_at ? new Date(r.originals_at).toLocaleDateString() : ''}">★ Originals · ${yrEsc(r.originals_display || 'Anonymous')}</span>` : ''}<br><span style="color:#999">${yrEsc(t ? t.name : c.template)}${c.decaf ? ' · decaf' : ''}${r.tweaks ? ` · ${r.tweaks} tweak${r.tweaks > 1 ? 's' : ''}` : ''}${r.identity ? ` · ${yrEsc(r.identity)}` : ''}</span></td>
           <td class="yr-recipe">${lines}</td></tr>`;
       }).join('') : '<tr><td colspan="4"><div class="lp-hint">No drinks chosen in this period yet.</div></td></tr>';
     }

@@ -9,9 +9,34 @@ Personalized drink discovery: a quick survey that returns three drinks built for
 | Shared drink | `/yours.html#d=<code>` | The guest's saved recipe card (the QR code / share link). No account needed. |
 
 ## One-time setup
-1. Supabase → SQL Editor → paste `yours/setup.sql` → Run.
+1. Supabase → SQL Editor → paste `yours/setup.sql` → Run. Re-run it after updates; it's safe to run again and adds new columns.
 2. Admin → **Yours** → mark what's on hand → **Save on-hand list**.
    - Until the list is saved, the kiosk uses the default cart basics: the ingredients marked `core` in `catalog.js`.
+
+## The experience (v2)
+1. **Adaptive survey (about 9 taps):**
+   - temperature → base → sweetness → boldness → flavors (with an optional "rather skip") → milk → texture → allergies & caffeine → adventure.
+   - Questions adapt:
+     - Matcha asks "How pronounced should your matcha taste?" and hides "No milk".
+     - Hot hides cold brew.
+     - No milk only offers textures we can actually make.
+     - Contradictions are asked about, never silently fixed (e.g. whole milk + dairy allergy; caffeine-free + matcha).
+   - Single-choice questions advance on tap; Back is always there.
+2. **Taste identity:** a fun archetype ("The Night Owl"), a one-line read of their taste, and trait bars.
+3. **Signature creation:** the top drink with "We paired … because you enjoy …", a flavor radar and the recipe, plus two alternatives.
+4. **Make it yours:** name it, tweak sweetness, milk or temperature (rules re-run on every tweak), and optionally nominate it for **Distinct. Originals**.
+   - Originals is an explicit opt-in; the guest is shown anonymously or under a nickname they choose.
+
+## Optional AI copy (`netlify/functions/yours-ai.js`)
+- **To turn it on:** set `ANTHROPIC_API_KEY` in Netlify. Optionally set `YOURS_AI_MODEL`; the default is `claude-haiku-5-5`.
+- **What it writes:** the identity line, three drink names and the "why" sentence.
+- **What it never touches:** recipes, amounts or prices.
+- **Checks on every output.** Anything that fails these is dropped and the built-in wording is used instead:
+  - no ingredient that isn't in that drink
+  - no health, allergen, dietary or caffeine claims
+  - no brand names, nothing crude
+  - length limits
+- **Limits:** a 2.6 s budget on the page and a per-instance rate limit. With no key, it's simply off.
 
 ## Files
 - `catalog.js`: the ingredient bank, drink templates, clashes, good pairs and avoid tags.

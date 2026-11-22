@@ -30,9 +30,11 @@ exports.handler = async (event) => {
       const limit = Math.min(500, Math.max(1, +body.limit || 200));
       const days = Math.min(365, Math.max(1, +body.days || 90));
       const since = new Date(Date.now() - days * 864e5).toISOString();
-      let q = `yours_creations?select=id,created_at,mode,event_id,answers,recommendations,chosen,drink_name,tweaks,chosen_at,notes&created_at=gte.${since}&order=created_at.desc&limit=${limit}`;
-      if (body.mode === 'online' || body.mode === 'kiosk') q += `&mode=eq.${body.mode}`;
-      const res = await fetch(`${SUPABASE_URL}/rest/v1/${q}`, { headers: db() });
+      const base = 'id,created_at,mode,event_id,answers,recommendations,chosen,drink_name,tweaks,chosen_at,notes';
+      const extra = ',identity,ai_copy,originals_opt_in,originals_display,originals_at';
+      const tail = `&created_at=gte.${since}&order=created_at.desc&limit=${limit}` + (body.mode === 'online' || body.mode === 'kiosk' ? `&mode=eq.${body.mode}` : '');
+      let res = await fetch(`${SUPABASE_URL}/rest/v1/yours_creations?select=${base}${extra}${tail}`, { headers: db() });
+      if (!res.ok) res = await fetch(`${SUPABASE_URL}/rest/v1/yours_creations?select=${base}${tail}`, { headers: db() });   // before the v2 columns exist
       if (!res.ok) throw new Error(await res.text());
       return json(200, { rows: await res.json() });
     }
