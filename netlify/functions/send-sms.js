@@ -11,7 +11,14 @@
 // non-transactional messages (like a loyalty reward notice) have a real
 // opt-in to point to, per how the Twilio campaign is registered.
 
+//
+// SECURED: callers send only { order_id }. The phone number and the text are taken from the order in the
+// database (never from the request), the order must have SMS consent and be confirmed (paid, or
+// pay-at-event), each order texts at most once (orders.sms_sent_at), and one phone number gets at most
+// 6 confirmation texts a day — so this can't be used to text arbitrary numbers or messages.
+const { loadOrder, claimOnce, releaseClaim, confirmable } = require('../lib/orders');
 const SUPABASE_URL = 'https://qjsitqvfimwiuoojsoge.supabase.co';
+const DAILY_LIMIT_PER_PHONE = 6;
 const SUPABASE_SERVICE_KEY = process.env.SUPABASE_SERVICE_KEY;
 
 function normalizePhone(phone) {
@@ -30,15 +37,16 @@ exports.handler = async (event) => {
   const TWILIO_PHONE_NUMBER = process.env.TWILIO_PHONE_NUMBER;
 
   try {
-    const { to, message, consent } = JSON.parse(event.body);
+    const { order_id } = JSON.parse(event.body || '{}');
+    const order = await loadOrder(order_id);
+    if (!order) return { statusCode: 404, body: JSON.stringify({ error: 'Order not found' }) };
+    if (!confirmable(order)) return { statusCode: 409, body: JSON.stringify({ error: 'Order not confirmed yet' }) };
+    const to = String(order.phone || '');
+    const pickupLine = order.pickup_time === 'ASAP — In-Person Order' ? "We're starting on it now!" : `Pickup: ${order.pickup_time || 'TBD'}`;
+    const message = `Distinct. Coffee Co. — Order confirmed! PIN: ${order.pickup_pin}. ${pickupLine} — ${order.event_name || ''}`.slice(0, 300);
 
-    if (!to || !message) {
-      return { statusCode: 400, body: JSON.stringify({ error: 'to and message are required' }) };
-    }
-
-    // No explicit opt-in checkbox on the order = no text. The order page and
-    // Stripe webhook only pass consent: true when the customer ticked the box.
-    if (consent !== true) {
+    // No explicit opt-in checkbox on the order = no text.
+    if (order.sms_consent !== true || !to) {
       return { statusCode: 200, body: JSON.stringify({ skipped: true, reason: 'no SMS consent' }) };
     }
 
@@ -52,6 +60,15 @@ exports.handler = async (event) => {
 
     const normalized = normalizePhone(to);
     const supaHeaders = { 'Content-Type': 'application/json', 'apikey': SUPABASE_SERVICE_KEY, 'Authorization': `Bearer ${SUPABASE_SERVICE_KEY}` };
+
+    // per-number daily cap (protects people from being flooded with texts via throwaway orders)
+    const since = new Date(Date.now() - 864e5).toISOString();
+    const capRes = await fetch(`${SUPABASE_URL}/rest/v1/orders?select=id,phone&sms_sent_at=gte.${since}&phone=ilike.*${normalized.slice(-4)}*`, { headers: supaHeaders });
+    const recentToPhone = capRes.ok ? (await capRes.json()).filter(o => normalizePhone(o.phone) === normalized).length : 0;
+    if (recentToPhone >= DAILY_LIMIT_PER_PHONE) return { statusCode: 200, body: JSON.stringify({ skipped: true, reason: 'daily limit for this number' }) };
+
+    // once per order
+    if (!(await claimOnce(order.id, 'sms_sent_at'))) return { statusCode: 200, body: JSON.stringify({ skipped: true, reason: 'already sent' }) };
 
     let finalMessage = message;
 
@@ -128,6 +145,7 @@ exports.handler = async (event) => {
 
     if (!res.ok) {
       console.error('Twilio error:', result);
+      await releaseClaim(order.id, 'sms_sent_at');
       // Don't fail the caller's flow over an SMS delivery issue — email is
       // the reliable fallback. Just report it so it shows in function logs.
       return { statusCode: 200, body: JSON.stringify({ sent: false, error: result.message || 'Twilio send failed' }) };

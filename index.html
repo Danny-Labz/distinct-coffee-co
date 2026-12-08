@@ -2002,14 +2002,10 @@
       btn.textContent = 'Sending...';
 
       try {
-        const res = await fetch(`${SUPABASE_URL}/rest/v1/inquiries`, {
+        // Saved + emailed server-side (validated, rate-limited, escaped) — see netlify/functions/submit-inquiry.js
+        const res = await fetch('/.netlify/functions/submit-inquiry', {
           method:  'POST',
-          headers: {
-            'Content-Type':  'application/json',
-            'apikey':        SUPABASE_ANON_KEY,
-            'Authorization': `Bearer ${SUPABASE_ANON_KEY}`,
-            'Prefer':        'return=minimal',
-          },
+          headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
             name:       `${first} ${last}`.trim(),
             email,
@@ -2021,27 +2017,14 @@
             end_time:   endTime || null,
             address:    address || null,
             message,
-            status:     'new',
           }),
         });
 
-        if (!res.ok) throw new Error('Submission failed');
-
-        // Send email notification — await so it completes before UI update
-        try {
-          await fetch('/.netlify/functions/send-notification', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({
-              type: 'inquiry',
-              data: {
-                name:       `${first} ${last}`.trim(),
-                email, phone, event_type: eventType,
-                guests, event_date: date, start_time: startTime, end_time: endTime, address, message,
-              },
-            }),
-          });
-        } catch(e) { console.warn('Notification failed:', e); }
+        if (!res.ok) {
+          let msg = 'Submission failed';
+          try { msg = (await res.json()).error || msg; } catch (_) {}
+          throw new Error(msg);
+        }
 
         // Success
         successEl.style.display = 'block';
@@ -2057,7 +2040,7 @@
         checkAvailability();
 
       } catch (err) {
-        errorEl.textContent   = 'Something went wrong. Please email Danny@DistinctCoffeeCo.com directly.';
+        errorEl.textContent   = (err && err.message && err.message !== 'Submission failed' && err.message !== 'Failed to fetch') ? err.message : 'Something went wrong. Please email Danny@DistinctCoffeeCo.com directly.';
         errorEl.style.display = 'block';
         btn.disabled          = false;
         btn.textContent       = 'Send Inquiry →';

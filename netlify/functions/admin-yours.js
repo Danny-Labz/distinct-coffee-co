@@ -1,17 +1,19 @@
 // netlify/functions/admin-yours.js
-// ADMIN (x-admin-password): Distinct. Yours inventory + creations.
+// ADMIN (signed-in session, see netlify/lib/admin-auth.js): Distinct. Yours inventory + creations.
 //   { action:'inventory', items:[{ ingredient_id, on_hand }] }   upsert on-hand list for kiosk/event mode
 //   { action:'creations', limit?, mode?, days? }                 latest surveys + chosen drinks
+const { requireAdmin } = require('../lib/admin-auth');
 const SUPABASE_URL = 'https://qjsitqvfimwiuoojsoge.supabase.co';
 const SUPABASE_SERVICE_KEY = process.env.SUPABASE_SERVICE_KEY;
-const ADMIN_PASSWORD = process.env.ADMIN_PASSWORD || 'distinct2024';
 const json = (statusCode, obj) => ({ statusCode, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(obj) });
 const db = (extra = {}) => ({ 'Content-Type': 'application/json', apikey: SUPABASE_SERVICE_KEY, Authorization: `Bearer ${SUPABASE_SERVICE_KEY}`, ...extra });
 const ID = /^[a-z0-9_]{2,40}$/;
 
 exports.handler = async (event) => {
+  const denied = requireAdmin(event);   // signed-in admins only (netlify/lib/admin-auth.js)
+  if (denied) return denied;
+
   if (event.httpMethod !== 'POST') return json(405, { error: 'Method not allowed' });
-  if ((event.headers['x-admin-password'] || '') !== ADMIN_PASSWORD) return json(401, { error: 'Not authorized' });
   try {
     const body = JSON.parse(event.body || '{}');
 

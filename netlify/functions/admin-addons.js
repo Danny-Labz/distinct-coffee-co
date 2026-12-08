@@ -3,11 +3,15 @@
 // options from the admin Menu/Inventory tab. addons has RLS enabled with
 // only a public SELECT policy — writes must go through the service key,
 // same pattern as admin-get-orders / admin-update-order.
+const { requireAdmin } = require('../lib/admin-auth');
 
 const SUPABASE_URL = 'https://qjsitqvfimwiuoojsoge.supabase.co';
 const SUPABASE_SERVICE_KEY = process.env.SUPABASE_SERVICE_KEY;
 
 exports.handler = async (event) => {
+  const denied = requireAdmin(event);   // signed-in admins only (netlify/lib/admin-auth.js)
+  if (denied) return denied;
+
   const headers = {
     'Content-Type': 'application/json',
     'apikey': SUPABASE_SERVICE_KEY,

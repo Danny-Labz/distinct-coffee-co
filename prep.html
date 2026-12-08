@@ -842,32 +842,37 @@
     </div>
   </div>
 
+  <script src="js/admin-session.js"></script>
   <script>
     const SUPABASE_URL      = 'https://qjsitqvfimwiuoojsoge.supabase.co';
     const SUPABASE_ANON_KEY = 'sb_publishable_edpOH0H5-T6E1A5NOjOcnw_ikl5TzTv';
-    const ADMIN_PASSWORD    = 'distinct2024';
 
     let currentMode = 'all'; // 'all' or 'event'
     let currentOrder = null;
     let activeEventId = null;
 
     // ─── AUTH ────────────────────────────────────────────
-    function login() {
-      const pw = document.getElementById('password-input').value;
-      if (pw === ADMIN_PASSWORD) {
-        sessionStorage.setItem('prep_auth', 'true');
-        showPrepScreen();
-      } else {
-        document.getElementById('login-error').style.display = 'block';
-        document.getElementById('password-input').value = '';
-      }
+    // Same server sign-in as the admin dashboard (js/admin-session.js) — signing in on either works for both.
+    async function login() {
+      const input = document.getElementById('password-input'), err = document.getElementById('login-error');
+      err.style.display = 'none';
+      try { await AdminSession.login(input.value); input.value = ''; showPrepScreen(); }
+      catch (e) { err.textContent = e.message === 'Incorrect password' ? 'Incorrect password. Try again.' : e.message; err.style.display = 'block'; input.value = ''; }
     }
+    window.onAdminSessionExpired = (status) => {
+      document.getElementById('prep-screen').style.display = 'none';
+      document.getElementById('login-screen').style.display = '';
+      const err = document.getElementById('login-error');
+      err.textContent = status === 503 ? 'Sign-in is not set up on the server yet (ADMIN_PASSWORD).' : 'Your session ended — please sign in again.';
+      err.style.display = 'block';
+    };
 
-    if (sessionStorage.getItem('prep_auth') === 'true') {
-      showPrepScreen();
-    }
+    let prepStarted = false;
+    if (AdminSession.isSignedIn()) showPrepScreen();
 
     function showPrepScreen() {
+      if (prepStarted) { document.getElementById('login-screen').style.display = 'none'; document.getElementById('prep-screen').style.display = 'block'; return; }
+      prepStarted = true;
       document.getElementById('login-screen').style.display = 'none';
       document.getElementById('prep-screen').style.display = 'block';
       init();

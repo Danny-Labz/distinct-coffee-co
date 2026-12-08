@@ -4,6 +4,8 @@
 // insert + return=representation from the browser fails with 42501.
 // Same pattern as admin-addons.js.
 
+const { requireAdmin } = require('../lib/admin-auth');
+const { repriceItems } = require('../lib/pricing');
 const SUPABASE_URL = 'https://qjsitqvfimwiuoojsoge.supabase.co';
 const SUPABASE_SERVICE_KEY = process.env.SUPABASE_SERVICE_KEY;
 
@@ -16,7 +18,7 @@ const ALLOWED_STATUSES = ['pending', 'reserved'];
 // that are already paid — payment was collected separately in the Stripe
 // Dashboard app, not through this order. It flags that explicitly via
 // source: 'counter', which is the only way status: 'paid' is honored here;
-// the public order form never sends this field, so it can't spoof paid.
+// Counter orders must carry a signed-in admin session (x-admin-token), so nobody can spoof a paid order.
 const COUNTER_MODE_ALLOWED_STATUSES = ['pending', 'reserved', 'paid'];
 
 exports.handler = async (event) => {
@@ -32,6 +34,24 @@ exports.handler = async (event) => {
 
     const isCounterMode = order.source === 'counter';
     delete order.source; // internal flag only — not a real orders column
+    if (isCounterMode) {
+      const denied = requireAdmin(event);
+      if (denied) return denied;
+    }
+    // Customer orders: names, prices and the total come from the menu in the database, not the browser.
+    // (Counter Mode is a signed-in operator, so its cart is taken as entered.)
+    if (!isCounterMode) {
+      try {
+        const priced = await repriceItems(order.items);
+        order.items = priced.items;
+        order.total_cents = priced.total_cents;
+      } catch (e) {
+        return { statusCode: 400, body: JSON.stringify({ error: e.message }) };
+      }
+      order.payment_method = order.payment_method === 'pay_at_event' ? 'pay_at_event' : 'pay_now';
+    }
+    // server-owned fields — never accepted from the browser
+    ['stripe_session', 'confirmation_sent_at', 'sms_sent_at', 'loyalty_processed_at', 'fulfilled_at'].forEach(k => delete order[k]);
 
     const allowedStatuses = isCounterMode ? COUNTER_MODE_ALLOWED_STATUSES : ALLOWED_STATUSES;
     if (!allowedStatuses.includes(order.status)) order.status = 'pending';
@@ -73,6 +93,6 @@ exports.handler = async (event) => {
     return { statusCode: 200, body: JSON.stringify(saved[0]) };
   } catch (err) {
     console.error('create-order error:', err.message);
-    return { statusCode: 500, body: JSON.stringify({ error: err.message }) };
+    return { statusCode: 500, body: JSON.stringify({ error: 'Could not save order' }) };
   }
 };

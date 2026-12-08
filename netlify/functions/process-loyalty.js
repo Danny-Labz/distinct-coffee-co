@@ -4,6 +4,12 @@
 // one punch per drink in the order. Every 10th punch triggers a free
 // reward — count resets to 0, rewards_earned increments so staff can see
 // it's owed next visit.
+//
+// SECURED: callers send only { order_id }. Name/contact/drinks come from the saved order, never the
+// request. Punches are only credited once money has actually changed hands — status 'paid' (Stripe
+// webhook / counter) or 'fulfilled' (picked up; pay-at-event orders get their punches here, triggered by
+// admin-update-order) — and at most once per order (orders.loyalty_processed_at).
+const { loadOrder, claimOnce, releaseClaim } = require('../lib/orders');
 
 const SUPABASE_URL = 'https://qjsitqvfimwiuoojsoge.supabase.co';
 const SUPABASE_SERVICE_KEY = process.env.SUPABASE_SERVICE_KEY;
@@ -40,13 +46,36 @@ function normalizeEmail(email) {
   return email ? email.trim().toLowerCase() : '';
 }
 
+const LOYALTY_STATUSES = ['paid', 'fulfilled'];
+
+/** Credit an order's punches. Safe to call repeatedly — only the first call for an order counts. */
+async function creditOrder(order) {
+  if (!order || !order.loyalty_optin) return { skipped: true, reason: 'not opted in' };
+  if (!LOYALTY_STATUSES.includes(order.status)) return { skipped: true, reason: 'order not paid or picked up yet' };
+  if (!order.email && !order.phone) return { skipped: true, reason: 'no identifier provided' };
+  if (!(await claimOnce(order.id, 'loyalty_processed_at'))) return { skipped: true, reason: 'already credited' };
+  const result = await creditLoyalty({ name: order.customer_name, email: order.email, phone: order.phone, items: order.items, total_cents: order.total_cents });
+  if (!result.ok && !result.skipped) await releaseClaim(order.id, 'loyalty_processed_at');
+  return result;
+}
+
 exports.handler = async (event) => {
   if (event.httpMethod !== 'POST') {
     return { statusCode: 405, body: 'Method Not Allowed' };
   }
-
   try {
-    const body = JSON.parse(event.body);
+    const { order_id } = JSON.parse(event.body || '{}');
+    const order = await loadOrder(order_id);
+    if (!order) return { statusCode: 404, body: JSON.stringify({ error: 'Order not found' }) };
+    return { statusCode: 200, body: JSON.stringify(await creditOrder(order)) };
+  } catch (err) {
+    console.error('process-loyalty error:', err);
+    return { statusCode: 200, body: JSON.stringify({ ok: false, error: 'Could not process' }) };
+  }
+};
+
+async function creditLoyalty(body) {
+  try {
     const name = body.name;
     const email = normalizeEmail(body.email);
     const phone = normalizePhone(body.phone);
@@ -54,12 +83,12 @@ exports.handler = async (event) => {
     const total_cents = body.total_cents;
 
     if (!email && !phone) {
-      return { statusCode: 200, body: JSON.stringify({ skipped: true, reason: 'no identifier provided' }) };
+      return { skipped: true, reason: 'no identifier provided' };
     }
 
     const drinkCount = countDrinksInOrder(items);
     if (drinkCount <= 0) {
-      return { statusCode: 200, body: JSON.stringify({ skipped: true, reason: 'no drinks in order' }) };
+      return { skipped: true, reason: 'no drinks in order' };
     }
 
     const headers = {
@@ -140,15 +169,12 @@ exports.handler = async (event) => {
       });
     }
 
-    return {
-      statusCode: 200,
-      body: JSON.stringify({ ok: true, punch_count: newPunchCount, reward_earned: rewardEarnedThisOrder }),
-    };
+    return { ok: true, punch_count: newPunchCount, reward_earned: rewardEarnedThisOrder };
 
   } catch (err) {
     console.error('process-loyalty error:', err);
     // Never fail the caller's order flow over a loyalty processing issue —
     // the order itself is already saved and confirmed by this point.
-    return { statusCode: 200, body: JSON.stringify({ ok: false, error: err.message }) };
+    return { ok: false, error: err.message };
   }
 };

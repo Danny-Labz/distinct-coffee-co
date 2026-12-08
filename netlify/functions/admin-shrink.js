@@ -2,11 +2,15 @@
 // SECURED (service role key): log and list shrink (spilled/wasted/remade
 // drinks) for cost tracking. Called from both Prep View (quick log while
 // working) and the admin Costs > Shrink sub-tab (full history + logging).
+const { requireAdmin } = require('../lib/admin-auth');
 
 const SUPABASE_URL = 'https://qjsitqvfimwiuoojsoge.supabase.co';
 const SUPABASE_SERVICE_KEY = process.env.SUPABASE_SERVICE_KEY;
 
 exports.handler = async (event) => {
+  const denied = requireAdmin(event);   // signed-in admins only (netlify/lib/admin-auth.js)
+  if (denied) return denied;
+
   const headers = {
     'Content-Type': 'application/json',
     'apikey': SUPABASE_SERVICE_KEY,

@@ -8,6 +8,7 @@
 //
 // One shared function for all four tables since they follow an identical
 // shape (id-keyed CRUD, admin-only), rather than four near-duplicate files.
+const { requireAdmin } = require('../lib/admin-auth');
 
 const SUPABASE_URL = 'https://qjsitqvfimwiuoojsoge.supabase.co';
 const SUPABASE_SERVICE_KEY = process.env.SUPABASE_SERVICE_KEY;
@@ -15,6 +16,9 @@ const SUPABASE_SERVICE_KEY = process.env.SUPABASE_SERVICE_KEY;
 const ALLOWED_TABLES = new Set(['menu_items', 'recipe_items', 'ingredients', 'events']);
 
 exports.handler = async (event) => {
+  const denied = requireAdmin(event);   // signed-in admins only (netlify/lib/admin-auth.js)
+  if (denied) return denied;
+
   const headers = {
     'Content-Type': 'application/json',
     'apikey': SUPABASE_SERVICE_KEY,

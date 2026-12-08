@@ -1866,12 +1866,13 @@
     </div>
   </div>
 
+  <script src="js/admin-session.js"></script>
   <script src="js/landing-schema.js"></script>
   <script>
     // ─── CONFIG ──────────────────────────────────────────
     const SUPABASE_URL      = 'https://qjsitqvfimwiuoojsoge.supabase.co';
     const SUPABASE_ANON_KEY = 'sb_publishable_edpOH0H5-T6E1A5NOjOcnw_ikl5TzTv';
-    const ADMIN_PASSWORD    = 'distinct2024'; // Change this to whatever you want
+    // The admin password is checked on the server only (Netlify env ADMIN_PASSWORD); see js/admin-session.js.
 
     // ─── STATE ───────────────────────────────────────────
     let allOrders     = [];
@@ -1879,35 +1880,48 @@
     let allInventory  = [];
 
     // ─── AUTH ────────────────────────────────────────────
-    function login() {
-      const pw = document.getElementById('password-input').value;
-      if (pw === ADMIN_PASSWORD) {
-        sessionStorage.setItem('admin_auth', 'true');
-        sessionStorage.setItem('admin_pw', pw);
-        document.getElementById('login-screen').style.display = 'none';
-        document.getElementById('dashboard').style.display    = 'block';
-        initDashboard();
-      } else {
-        document.getElementById('login-error').style.display = 'block';
-        document.getElementById('password-input').value = '';
-        document.getElementById('password-input').focus();
+    let dashboardStarted = false;
+    function showDashboard() {
+      document.getElementById('login-screen').style.display = 'none';
+      document.getElementById('dashboard').style.display    = 'block';
+      if (!dashboardStarted) { dashboardStarted = true; initDashboard(); }
+    }
+    async function login() {
+      const input = document.getElementById('password-input');
+      const err = document.getElementById('login-error');
+      const btn = document.querySelector('.login-btn');
+      err.style.display = 'none';
+      btn.disabled = true; btn.textContent = 'Checking…';
+      try {
+        await AdminSession.login(input.value);
+        input.value = '';
+        showDashboard();
+      } catch (e) {
+        err.textContent = e.message === 'Incorrect password' ? 'Incorrect password. Try again.' : e.message;
+        err.style.display = 'block';
+        input.value = '';
+        input.focus();
       }
+      btn.disabled = false; btn.textContent = 'Enter Dashboard';
     }
 
     function logout() {
-      sessionStorage.removeItem('admin_auth');
-      sessionStorage.removeItem('admin_pw');
-      document.getElementById('dashboard').style.display    = 'none';
-      document.getElementById('login-screen').style.display = 'flex';
-      document.getElementById('password-input').value = '';
+      AdminSession.logout();
+      // reload so no customer data stays in memory on this device
+      location.reload();
     }
 
-    // Auto-login if session active
-    if (sessionStorage.getItem('admin_auth') === 'true') {
-      document.getElementById('login-screen').style.display = 'none';
-      document.getElementById('dashboard').style.display    = 'block';
-      initDashboard();
-    }
+    // session expired / signed out elsewhere → back to the sign-in screen
+    window.onAdminSessionExpired = (status) => {
+      document.getElementById('dashboard').style.display    = 'none';
+      document.getElementById('login-screen').style.display = 'flex';
+      const err = document.getElementById('login-error');
+      err.textContent = status === 503 ? 'Admin sign-in is not set up on the server yet (ADMIN_PASSWORD).' : 'Your session ended — please sign in again.';
+      err.style.display = 'block';
+    };
+
+    // Auto-login if a valid server session exists on this device
+    if (AdminSession.isSignedIn()) showDashboard();
 
     // ─── INIT ────────────────────────────────────────────
     function initDashboard() {
@@ -2356,13 +2370,10 @@
     }
 
     async function bookingApi(payload) {
-      let pw = sessionStorage.getItem('admin_pw');
-      if (!pw) { pw = prompt('Re-enter the admin password to continue:'); if (!pw) throw new Error('Password required'); }
-      const res = await fetch('/.netlify/functions/admin-accept-inquiry', { method: 'POST', headers: { 'Content-Type': 'application/json', 'x-admin-password': pw }, body: JSON.stringify(payload) });
+      const res = await fetch('/.netlify/functions/admin-accept-inquiry', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) });
       const out = await res.json().catch(() => ({}));
-      if (res.status === 401) { sessionStorage.removeItem('admin_pw'); throw new Error('Wrong admin password — try again.'); }
+      if (res.status === 401) throw new Error('Your session ended — please sign in again.');
       if (!res.ok) throw new Error(out.error || `Request failed (${res.status})`);
-      sessionStorage.setItem('admin_pw', pw);
       return out;
     }
 
@@ -4280,20 +4291,12 @@
     const lpPathOf = url => url.startsWith(LANDING_IMG_BASE) ? url.slice(LANDING_IMG_BASE.length) : null;
 
     async function lpApi(payload) {
-      let pw = sessionStorage.getItem('admin_pw');
-      if (!pw) {
-        pw = prompt('Re-enter the admin password to continue:');
-        if (!pw) throw new Error('Password required');
-      }
       const res = await fetch('/.netlify/functions/admin-site-content', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', 'x-admin-password': pw },
-        body: JSON.stringify(payload),
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload),
       });
-      if (res.status === 401) { sessionStorage.removeItem('admin_pw'); throw new Error('Wrong admin password — try again.'); }
+      if (res.status === 401) throw new Error('Your session ended — please sign in again.');
       const out = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(out.error || `Request failed (${res.status})`);
-      sessionStorage.setItem('admin_pw', pw);
       return out;
     }
 
@@ -4304,14 +4307,11 @@
     const yrEsc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
     async function yrApi(payload) {
-      let pw = sessionStorage.getItem('admin_pw');
-      if (!pw) { pw = prompt('Re-enter the admin password to continue:'); if (!pw) throw new Error('Password required'); }
-      const res = await fetch('/.netlify/functions/admin-yours', { method: 'POST', headers: { 'Content-Type': 'application/json', 'x-admin-password': pw }, body: JSON.stringify(payload) });
-      if (res.status === 401) { sessionStorage.removeItem('admin_pw'); throw new Error('Wrong admin password — try again.'); }
+      const res = await fetch('/.netlify/functions/admin-yours', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) });
+      if (res.status === 401) throw new Error('Your session ended — please sign in again.');
       const out = await res.json().catch(() => ({}));
       if (res.status === 424) throw Object.assign(new Error('setup'), { setup: true });
       if (!res.ok) throw new Error(out.error || `Request failed (${res.status})`);
-      sessionStorage.setItem('admin_pw', pw);
       return out;
     }
     function yrShowSetup() {

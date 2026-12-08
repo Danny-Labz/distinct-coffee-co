@@ -3,6 +3,7 @@
 // customer, grouped by normalized email/phone (same matching logic as
 // process-loyalty.js), and cross-references loyalty_members data for
 // anyone who's also enrolled in the rewards program.
+const { requireAdmin } = require('../lib/admin-auth');
 
 const SUPABASE_URL = 'https://qjsitqvfimwiuoojsoge.supabase.co';
 const SUPABASE_SERVICE_KEY = process.env.SUPABASE_SERVICE_KEY;
@@ -41,6 +42,9 @@ function drinkNamesInOrder(items) {
 }
 
 exports.handler = async (event) => {
+  const denied = requireAdmin(event);   // signed-in admins only (netlify/lib/admin-auth.js)
+  if (denied) return denied;
+
   if (event.httpMethod !== 'GET') {
     return { statusCode: 405, body: 'Method Not Allowed' };
   }

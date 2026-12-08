@@ -1053,45 +1053,16 @@ async function submitOrder() {
     const orderId = Array.isArray(saved) ? saved[0].id : saved.id;
 
     if (paymentMethod === 'pay_at_event') {
-      // Always notify Danny of the order — the function itself only emails
-      // the customer back if orderData.email is actually present.
-      try {
-        await fetch('/.netlify/functions/send-notification', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ type: 'order', data: { ...orderData, pickup_pin: pin, id: orderId } }),
-        });
-      } catch(e) { console.warn('Notification failed:', e); }
-
-      if (orderData.phone && orderData.sms_consent) {
-        try {
-          const pickupLine = orderData.pickup_time === 'ASAP — In-Person Order'
-            ? "We're starting on it now!"
-            : `Pickup: ${orderData.pickup_time || 'TBD'}`;
-          const smsBody = `Distinct. Coffee Co. — Order confirmed! PIN: ${pin}. ${pickupLine} — ${orderData.event_name}`;
-          await fetch('/.netlify/functions/send-sms', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ to: orderData.phone, message: smsBody, consent: true }),
-          });
-        } catch(e) { console.warn('SMS failed:', e); }
-      }
-
-      if (orderData.loyalty_optin && (orderData.email || orderData.phone)) {
-        try {
-          await fetch('/.netlify/functions/process-loyalty', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({
-              name: orderData.customer_name,
-              email: orderData.email,
-              phone: orderData.phone,
-              items: orderData.items,
-              total_cents: orderData.total_cents,
-            }),
-          });
-        } catch(e) { console.warn('Loyalty processing failed:', e); }
-      }
+      // Confirmation email (+ SMS if they opted in). The functions take only the order id and read
+      // everything else from the saved order. Loyalty punches for pay-at-event orders are credited
+      // when the order is marked picked up.
+      const confirm = (fn, body) => fetch(`/.netlify/functions/${fn}`, {
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
+      }).catch(e => console.warn(fn + ' failed:', e));
+      await Promise.all([
+        confirm('send-notification', { type: 'order', order_id: orderId }),
+        orderData.phone && orderData.sms_consent ? confirm('send-sms', { order_id: orderId }) : null,
+      ]);
 
       window.location.href = `confirmation.html?order_id=${orderId}&method=pay_at_event`;
       return;

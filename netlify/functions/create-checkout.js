@@ -8,6 +8,7 @@
 // ─────────────────────────────────────────────
 
 const stripe = require('stripe')(process.env.STRIPE_SECRET_KEY);
+const { loadOrder, SUPABASE_URL, headers } = require('../lib/orders');
 
 exports.handler = async (event) => {
   if (event.httpMethod !== 'POST') {
@@ -15,26 +16,33 @@ exports.handler = async (event) => {
   }
 
   try {
-    const { order_id, items, customer_email, event_name, return_path } = JSON.parse(event.body);
+    const { order_id, return_path } = JSON.parse(event.body || '{}');
+
+    // SECURED: everything charged comes from the saved order (priced server-side by create-order) and the
+    // addons table — never from the request. Only unpaid pay-online orders without a session can check out.
+    const order = await loadOrder(order_id);
+    if (!order || order.payment_method !== 'pay_now' || order.status !== 'pending' || order.stripe_session) {
+      return { statusCode: 409, body: JSON.stringify({ error: 'This order can no longer be paid online — please start a new order.' }) };
+    }
+    const items = order.items || {};
+    const customer_email = order.email;
+    const event_name = order.event_name;
+    const addonRows = await (await fetch(`${SUPABASE_URL}/rest/v1/addons?type=eq.syrup&select=name,price_cents`, { headers: headers() })).json();
+    const addonPrices = Object.fromEntries((Array.isArray(addonRows) ? addonRows : []).map(a => [a.name, a.price_cents || 0]));
+
     // return_path lets a caller (like Counter Mode) send the operator back
     // to its own page after payment instead of the customer-facing
     // confirmation screen. Defaults to the normal flow when omitted.
-    const successPath = return_path ? `${return_path}?order_id=${order_id}&session_id={CHECKOUT_SESSION_ID}&paid=1` : `confirmation.html?order_id=${order_id}&session_id={CHECKOUT_SESSION_ID}`;
-    const cancelPath   = return_path ? `${return_path}?cancelled=1` : `order.html`;
-
-    const addonPrices = {
-      'Extra Shot':      100,
-      'Vanilla Syrup':    75,
-      'Caramel Syrup':    75,
-      'Hazelnut Syrup':   75,
-    };
+    const safeReturn = /^[a-z0-9-]+\.html$/i.test(return_path || '') ? return_path : null;
+    const successPath = safeReturn ? `${safeReturn}?order_id=${order.id}&session_id={CHECKOUT_SESSION_ID}&paid=1` : `confirmation.html?order_id=${order.id}&session_id={CHECKOUT_SESSION_ID}`;
+    const cancelPath   = safeReturn ? `${safeReturn}?cancelled=1` : `order.html`;
 
     const lineItems = [];
 
     // Flatten every individual drink across every menu item into its own Stripe line item,
     // so the receipt reflects exactly what was configured (name, milk, add-ons).
     Object.values(items).forEach(drinkArray => {
-      drinkArray.forEach(drink => {
+      (Array.isArray(drinkArray) ? drinkArray : []).forEach(drink => {
         const extras = [drink.milk, ...(drink.addons || [])].filter(Boolean).join(', ');
         lineItems.push({
           price_data: {
@@ -74,7 +82,7 @@ exports.handler = async (event) => {
       // orders can legitimately have no contact info at all.
       ...(customer_email ? { customer_email } : {}),
       line_items: lineItems,
-      metadata: { order_id },
+      metadata: { order_id: order.id },
       success_url: `${process.env.SITE_URL}/${successPath}`,
       cancel_url:  `${process.env.SITE_URL}/${cancelPath}`,
     });
@@ -88,7 +96,7 @@ exports.handler = async (event) => {
     console.error('Stripe error:', err);
     return {
       statusCode: 500,
-      body: JSON.stringify({ error: err.message }),
+      body: JSON.stringify({ error: 'Could not start checkout — please try again.' }),
     };
   }
 };

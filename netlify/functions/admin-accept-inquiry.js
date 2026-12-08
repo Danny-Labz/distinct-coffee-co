@@ -1,5 +1,5 @@
 // netlify/functions/admin-accept-inquiry.js
-// ADMIN (x-admin-password): turn a catering inquiry into a booked event on the calendar.
+// ADMIN (signed-in session, see netlify/lib/admin-auth.js): turn a catering inquiry into a booked event on the calendar.
 //   { action:'accept', inquiry_id, event:{ name, date_value, start_time?, end_time?, location? } }
 //      → creates a PRIVATE event (never shown publicly / no pre-orders), links it to the inquiry,
 //        and marks the inquiry 'accepted'. Safe to call twice: an already-linked inquiry returns its event.
@@ -7,9 +7,9 @@
 //   { action:'unbook', inquiry_id }       → removes the private event and puts the inquiry back to 'contacted'
 // Client details (name, email, phone, address) stay on the inquiry, which is admin-only;
 // the events table is publicly readable, so the event row only carries the date/time and a generic name.
+const { requireAdmin } = require('../lib/admin-auth');
 const SUPABASE_URL = 'https://qjsitqvfimwiuoojsoge.supabase.co';
 const SUPABASE_SERVICE_KEY = process.env.SUPABASE_SERVICE_KEY;
-const ADMIN_PASSWORD = process.env.ADMIN_PASSWORD || 'distinct2024';
 const json = (statusCode, obj) => ({ statusCode, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(obj) });
 const db = (extra = {}) => ({ 'Content-Type': 'application/json', apikey: SUPABASE_SERVICE_KEY, Authorization: `Bearer ${SUPABASE_SERVICE_KEY}`, ...extra });
 const UUID = /^[0-9a-f-]{36}$/i;
@@ -35,8 +35,10 @@ function fmtTime(t) {
 }
 
 exports.handler = async (event) => {
+  const denied = requireAdmin(event);   // signed-in admins only (netlify/lib/admin-auth.js)
+  if (denied) return denied;
+
   if (event.httpMethod !== 'POST') return json(405, { error: 'Method not allowed' });
-  if ((event.headers['x-admin-password'] || '') !== ADMIN_PASSWORD) return json(401, { error: 'Not authorized' });
   let body;
   try { body = JSON.parse(event.body || '{}'); } catch (e) { return json(400, { error: 'Bad JSON' }); }
   const id = body.inquiry_id;

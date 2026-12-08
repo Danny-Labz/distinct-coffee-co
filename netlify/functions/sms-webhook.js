@@ -10,7 +10,25 @@
 // Twilio sends this as application/x-www-form-urlencoded, not JSON, and
 // expects a TwiML (XML) response back, not JSON.
 
+const crypto = require('crypto');
 const SUPABASE_URL = 'https://qjsitqvfimwiuoojsoge.supabase.co';
+
+// SECURED: only requests signed by Twilio (X-Twilio-Signature, HMAC-SHA1 with our auth token) are processed,
+// so nobody else can opt a number in or out by posting to this URL.
+function fromTwilio(event, params) {
+  const token = process.env.TWILIO_AUTH_TOKEN;
+  if (!token) { console.warn('TWILIO_AUTH_TOKEN not set — cannot verify inbound SMS'); return false; }
+  const sig = event.headers['x-twilio-signature'] || event.headers['X-Twilio-Signature'] || '';
+  if (!sig) return false;
+  const sorted = [...params.keys()].sort().map(k => k + params.get(k)).join('');
+  const site = (process.env.SITE_URL || 'https://distinctcoffeeco.com').replace(/\/$/, '');
+  const urls = new Set([event.rawUrl, `${site}/.netlify/functions/sms-webhook`, 'https://distinctcoffeeco.com/.netlify/functions/sms-webhook', 'https://www.distinctcoffeeco.com/.netlify/functions/sms-webhook'].filter(Boolean));
+  for (const url of urls) {
+    const expected = crypto.createHmac('sha1', token).update(url + sorted).digest('base64');
+    if (expected.length === sig.length && crypto.timingSafeEqual(Buffer.from(expected), Buffer.from(sig))) return true;
+  }
+  return false;
+}
 const SUPABASE_SERVICE_KEY = process.env.SUPABASE_SERVICE_KEY;
 
 function normalizePhone(phone) {
@@ -41,6 +59,10 @@ exports.handler = async (event) => {
   try {
     // Twilio sends form-encoded data, e.g. "From=%2B17865551234&Body=STOP"
     const params = new URLSearchParams(event.body);
+    if (!fromTwilio(event, params)) {
+      console.warn('sms-webhook: rejected unsigned/invalid request');
+      return { statusCode: 403, body: 'Forbidden' };
+    }
     const from = params.get('From') || '';
     const bodyText = (params.get('Body') || '').trim().toUpperCase();
     const phone = normalizePhone(from);

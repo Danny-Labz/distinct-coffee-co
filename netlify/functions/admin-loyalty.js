@@ -3,11 +3,15 @@
 // Loyalty tab, redeem a reward when a member cashes one in, manually award
 // a reward independent of punch count, and read/update the global
 // punches-needed threshold in loyalty_settings.
+const { requireAdmin } = require('../lib/admin-auth');
 
 const SUPABASE_URL = 'https://qjsitqvfimwiuoojsoge.supabase.co';
 const SUPABASE_SERVICE_KEY = process.env.SUPABASE_SERVICE_KEY;
 
 exports.handler = async (event) => {
+  const denied = requireAdmin(event);   // signed-in admins only (netlify/lib/admin-auth.js)
+  if (denied) return denied;
+
   const headers = {
     'Content-Type': 'application/json',
     'apikey': SUPABASE_SERVICE_KEY,

@@ -4,8 +4,12 @@
 // extraction only — nothing gets written to Supabase here. The admin
 // review screen decides what to do with each line before anything is
 // saved, so a bad read never silently corrupts ingredient costs.
+const { requireAdmin } = require('../lib/admin-auth');
 
 exports.handler = async (event) => {
+  const denied = requireAdmin(event);   // signed-in admins only (netlify/lib/admin-auth.js)
+  if (denied) return denied;
+
   if (event.httpMethod !== 'POST') {
     return { statusCode: 405, body: 'Method Not Allowed' };
   }

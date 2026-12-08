@@ -5,18 +5,16 @@
 //     anon key); all writes go through here.
 //   - site-images storage bucket: public read; uploads/deletes only here.
 //
-// Because this changes what every visitor sees, requests must carry the admin
-// password in the `x-admin-password` header. Set ADMIN_PASSWORD in Netlify env
-// vars to change it (falls back to the current admin password).
+// Signed-in admins only (x-admin-token from admin-login; see netlify/lib/admin-auth.js).
 //
 // POST actions:
 //   { action:'save',   key, value, removePaths? }  upsert one section
 //   { action:'reset',  key }                       delete section (back to defaults)
 //   { action:'upload', key, data(base64), contentType }  -> { url, path }
+const { requireAdmin } = require('../lib/admin-auth');
 
 const SUPABASE_URL = 'https://qjsitqvfimwiuoojsoge.supabase.co';
 const SUPABASE_SERVICE_KEY = process.env.SUPABASE_SERVICE_KEY;
-const ADMIN_PASSWORD = process.env.ADMIN_PASSWORD || 'distinct2024';
 const BUCKET = 'site-images';
 const PUBLIC_PREFIX = `${SUPABASE_URL}/storage/v1/object/public/${BUCKET}/`;
 
@@ -64,8 +62,10 @@ function cleanValue(v, key) {
 }
 
 exports.handler = async (event) => {
+  const denied = requireAdmin(event);   // signed-in admins only (netlify/lib/admin-auth.js)
+  if (denied) return denied;
+
   if (event.httpMethod !== 'POST') return json(405, { error: 'Method not allowed' });
-  if ((event.headers['x-admin-password'] || '') !== ADMIN_PASSWORD) return json(401, { error: 'Not authorized' });
 
   try {
     const body = JSON.parse(event.body || '{}');

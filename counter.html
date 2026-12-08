@@ -288,7 +288,11 @@
   <div class="review-list" id="review-list"></div>
 </div>
 
+<script src="js/admin-session.js"></script>
 <script>
+// Counter Mode logs orders as already paid, so it's staff-only: sign in once (12h session).
+AdminSession.gate('Counter Mode logs paid orders — staff sign-in required.');
+window.onAdminSessionExpired = () => AdminSession.gate('Your session expired — sign in again, then tap Log Order once more.');
 const SUPABASE_URL = 'https://qjsitqvfimwiuoojsoge.supabase.co';
 const SUPABASE_KEY = 'sb_publishable_edpOH0H5-T6E1A5NOjOcnw_ikl5TzTv';
 

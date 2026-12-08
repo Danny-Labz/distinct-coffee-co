@@ -19,7 +19,11 @@ exports.handler = async (event) => {
       return { statusCode: 400, body: JSON.stringify({ error: 'order_id and session_id are required' }) };
     }
 
-    const res = await fetch(`${SUPABASE_URL}/rest/v1/orders?id=eq.${order_id}`, {
+    // only fills an empty slot on an unpaid order — can't overwrite or touch paid orders
+    if (!/^[0-9a-f-]{36}$/i.test(String(order_id)) || typeof session_id !== 'string' || !/^cs_[A-Za-z0-9_]{8,200}$/.test(session_id)) {
+      return { statusCode: 400, body: JSON.stringify({ error: 'invalid' }) };
+    }
+    const res = await fetch(`${SUPABASE_URL}/rest/v1/orders?id=eq.${order_id}&stripe_session=is.null&status=eq.pending`, {
       method: 'PATCH',
       headers: {
         'Content-Type': 'application/json',
