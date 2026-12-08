@@ -314,6 +314,13 @@
     .qa-dot { width: 12px; height: 12px; margin: 0 5px; border-radius: 50%; background: #fff; animation: explore-dot 2s infinite; }
     @media (prefers-reduced-motion: reduce) { .qa-dot { animation: none; } }
 
+    /* inquiry form: optional details + live availability hint */
+    .form-opt { text-transform: none; letter-spacing: 0; font-weight: 400; opacity: 0.55; }
+    .inq-avail { display: none; font-size: 11px; line-height: 1.6; padding: 10px 14px; border-radius: 2px; margin: -4px 0 16px; }
+    .inq-avail.show { display: block; }
+    .inq-avail.open { background: #f0fff4; border: 1px solid #b2f5c8; color: #276749; }
+    .inq-avail.limited { background: #fbf6ea; border: 1px solid #ecdcb4; color: #7a5a12; }
+
     /* events wrapper: a stable target for #events even before the banner loads */
     .events-anchor { min-height: 1px; }
 
@@ -1529,6 +1536,21 @@
           <label class="form-label">Event Date</label>
           <input type="date" class="form-input" id="inq-date" />
         </div>
+        <div class="form-row">
+          <div class="form-group">
+            <label class="form-label">Start Time <span class="form-opt">(if known)</span></label>
+            <input type="time" class="form-input" id="inq-start" step="900" />
+          </div>
+          <div class="form-group">
+            <label class="form-label">End Time <span class="form-opt">(if known)</span></label>
+            <input type="time" class="form-input" id="inq-end" step="900" />
+          </div>
+        </div>
+        <div id="inq-avail" class="inq-avail" role="status" aria-live="polite"></div>
+        <div class="form-group">
+          <label class="form-label">Event Address <span class="form-opt">(if known)</span></label>
+          <input type="text" class="form-input" id="inq-address" placeholder="Venue, street, city" autocomplete="street-address" />
+        </div>
         <div class="form-group">
           <label class="form-label">Tell Us More</label>
           <textarea class="form-textarea" id="inq-message" placeholder="Share any details about your event, special requests, or questions..."></textarea>
@@ -1911,6 +1933,38 @@
     loadHomeMenu();
 
     // ── INQUIRY FORM ──────────────────────────────────────
+    // ── Availability hint: compares the requested date/time with what's already on the calendar.
+    // Only says "open" or "we'll confirm" — never shows other bookings.
+    const TRAVEL_BUFFER_MIN = 60;   // setup + travel between bookings
+    const toMin = t => { if (!t) return null; const [h, m] = t.split(':').map(Number); return h * 60 + m; };
+    let availTimer;
+    function checkAvailability() {
+      clearTimeout(availTimer);
+      availTimer = setTimeout(async () => {
+        const el = document.getElementById('inq-avail');
+        const date = document.getElementById('inq-date').value;
+        el.className = 'inq-avail';
+        if (!date) return;
+        if (date < new Date().toISOString().slice(0, 10)) { el.textContent = 'That date has passed — please pick an upcoming one.'; el.className = 'inq-avail show limited'; return; }
+        try {
+          const res = await fetch(`${SUPABASE_URL}/rest/v1/events?date_value=eq.${date}&select=start_time,end_time`, { headers: { apikey: SUPABASE_ANON_KEY, Authorization: `Bearer ${SUPABASE_ANON_KEY}` } });
+          if (!res.ok) return;
+          const booked = await res.json();
+          const s = toMin(document.getElementById('inq-start').value), e = toMin(document.getElementById('inq-end').value) ?? (s != null ? s + 180 : null);
+          let clash = false;
+          for (const b of booked) {
+            const bs = toMin(b.start_time), be = toMin(b.end_time) ?? (bs != null ? bs + 240 : null);
+            if (s == null || bs == null) { clash = true; break; }                 // no times on one side: assume it could overlap
+            if (s < be + TRAVEL_BUFFER_MIN && bs < e + TRAVEL_BUFFER_MIN) { clash = true; break; }
+          }
+          if (!booked.length) { el.textContent = '✓ That date is currently open.'; el.className = 'inq-avail show open'; }
+          else if (clash) { el.textContent = 'We already have something on that date — send your inquiry anyway and we’ll confirm availability.'; el.className = 'inq-avail show limited'; }
+          else { el.textContent = '✓ That time looks open. We’ll confirm when we reply.'; el.className = 'inq-avail show open'; }
+        } catch (err) { /* hint only */ }
+      }, 250);
+    }
+    ['inq-date', 'inq-start', 'inq-end'].forEach(id => document.getElementById(id).addEventListener('change', checkAvailability));
+
     async function submitInquiry() {
       const btn     = document.getElementById('inq-submit');
       const errorEl = document.getElementById('inq-error');
@@ -1927,12 +1981,16 @@
       const eventType = document.getElementById('inq-event-type').value;
       const guests    = document.getElementById('inq-guests').value;
       const date      = document.getElementById('inq-date').value;
+      const startTime = document.getElementById('inq-start').value;
+      const endTime   = document.getElementById('inq-end').value;
+      const address   = document.getElementById('inq-address').value.trim();
       const message   = document.getElementById('inq-message').value.trim();
 
       const errors = [];
       if (!first)     errors.push('First name is required.');
       if (!email)     errors.push('Email is required.');
       if (!eventType) errors.push('Please select an event type.');
+      if (startTime && endTime && endTime <= startTime) errors.push('End time should be after the start time.');
 
       if (errors.length > 0) {
         errorEl.textContent   = errors.join(' ');
@@ -1959,6 +2017,9 @@
             event_type: eventType,
             guests,
             event_date: date || null,
+            start_time: startTime || null,
+            end_time:   endTime || null,
+            address:    address || null,
             message,
             status:     'new',
           }),
@@ -1976,7 +2037,7 @@
               data: {
                 name:       `${first} ${last}`.trim(),
                 email, phone, event_type: eventType,
-                guests, event_date: date, message,
+                guests, event_date: date, start_time: startTime, end_time: endTime, address, message,
               },
             }),
           });
@@ -1987,12 +2048,13 @@
         btn.textContent         = 'Sent ✓';
 
         // Clear form
-        ['inq-first','inq-last','inq-email','inq-phone','inq-message'].forEach(id => {
+        ['inq-first','inq-last','inq-email','inq-phone','inq-message','inq-start','inq-end','inq-address'].forEach(id => {
           document.getElementById(id).value = '';
         });
         document.getElementById('inq-event-type').value = '';
         document.getElementById('inq-guests').value     = '';
         document.getElementById('inq-date').value       = '';
+        checkAvailability();
 
       } catch (err) {
         errorEl.textContent   = 'Something went wrong. Please email Danny@DistinctCoffeeCo.com directly.';

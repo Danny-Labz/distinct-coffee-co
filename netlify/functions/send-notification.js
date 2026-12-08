@@ -153,6 +153,7 @@ exports.handler = async (event) => {
 
     // ── INQUIRY EMAILS ────────────────────────────────────
     } else if (type === 'inquiry') {
+      const escHtml = v => String(v ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
       // Email to Danny
       const adminSubject = `📬 New Inquiry — ${data.name} · ${data.event_type || 'Event'}`;
@@ -167,6 +168,8 @@ exports.handler = async (event) => {
               ${row('Event Type', data.event_type)}
               ${row('Guests', data.guests)}
               ${row('Event Date', data.event_date)}
+              ${data.start_time ? row('Time', escHtml(data.start_time + (data.end_time ? ' – ' + data.end_time : ''))) : ''}
+              ${data.address ? row('Address', escHtml(data.address)) : ''}
             </table>
             <div style="background:#f8f6f2;padding:20px 24px;border-radius:2px;margin-bottom:24px;">
               <p style="font-size:10px;color:#888;letter-spacing:2px;text-transform:uppercase;margin:0 0 10px;">Message</p>
@@ -193,6 +196,8 @@ exports.handler = async (event) => {
               ${row('Event Type', data.event_type)}
               ${row('Guests', data.guests)}
               ${row('Event Date', data.event_date)}
+              ${data.start_time ? row('Time', escHtml(data.start_time + (data.end_time ? ' – ' + data.end_time : ''))) : ''}
+              ${data.address ? row('Address', escHtml(data.address)) : ''}
             </table>
 
             <div style="background:#f8f6f2;padding:20px 24px;border-radius:2px;margin-bottom:24px;">

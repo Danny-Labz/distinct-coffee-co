@@ -632,6 +632,13 @@
       line-height: 1;
     }
     .modal-body { padding: 20px 24px; }
+    .modal-body .form-group { margin-bottom: 14px; }
+    .modal-body .form-row { display: flex; gap: 10px; }
+    .modal-body .form-row .form-group { flex: 1; min-width: 0; }
+    .modal-body .form-label { display: block; font-size: 8.5px; font-weight: 700; letter-spacing: 1.5px; text-transform: uppercase; color: #888; margin-bottom: 6px; }
+    .modal-body .form-input { width: 100%; box-sizing: border-box; font-family: 'Montserrat', sans-serif; font-size: 12px; padding: 10px 12px; border: 1px solid var(--border); border-radius: 2px; background: var(--white); color: var(--black); }
+    .modal-body .form-input:focus { outline: none; border-color: var(--black); }
+    @media (max-width: 520px) { .modal-body .form-row { flex-direction: column; gap: 0; } }
     .modal-footer {
       display: flex;
       align-items: center;
@@ -651,6 +658,24 @@
       border: none;
     }
     .modal-btn-save { background: var(--black); color: var(--white); }
+
+    /* INQUIRY → BOOKING */
+    .inq-actions { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 6px; }
+    .inq-btn { font-family: 'Montserrat', sans-serif; font-size: 8.5px; font-weight: 700; letter-spacing: 1.2px; text-transform: uppercase; padding: 7px 10px; border-radius: 2px; cursor: pointer; border: 1px solid var(--black); background: var(--black); color: var(--white); white-space: nowrap; }
+    .inq-btn.alt { background: var(--white); color: var(--black); border-color: var(--border); }
+    .inq-btn.link { background: none; border: none; padding: 7px 4px; color: #888; text-decoration: underline; }
+    .inq-booked { display: inline-block; font-size: 8.5px; font-weight: 700; letter-spacing: 1.2px; text-transform: uppercase; padding: 6px 9px; border-radius: 2px; background: #e8f3e6; color: #2f6b3a; }
+    .inq-flag { display: inline-block; margin-top: 4px; font-size: 9px; font-weight: 600; color: #8a5a00; }
+    .acc-client { background: var(--off-white); border-radius: 4px; padding: 12px 14px; font-size: 11px; line-height: 1.7; margin-bottom: 16px; }
+    .acc-client b { font-size: 12px; }
+    .acc-hint { font-size: 10px; color: #999; margin-top: 5px; line-height: 1.5; }
+    .acc-conf { border-radius: 3px; padding: 10px 12px; font-size: 11px; line-height: 1.6; margin: -4px 0 14px; }
+    .acc-conf.ok { background: #f0fff4; border: 1px solid #b2f5c8; color: #276749; }
+    .acc-conf.warn { background: #fff8e8; border: 1px solid #f0d9a3; color: #7a5300; }
+    .acc-conf.bad { background: #fff0f0; border: 1px solid #ffcccc; color: #a00; }
+    .acc-conf ul { margin: 4px 0 0; padding-left: 16px; }
+    .event-card-badge.private, .cal-day-dot.private { background: #6b5bd6; }
+    .event-card-badge.private { color: #fff; }
 
     /* RECEIPT REVIEW ROWS */
     .receipt-row {
@@ -932,7 +957,9 @@
             <option value="">All Statuses</option>
             <option value="new">New</option>
             <option value="contacted">Contacted</option>
-            <option value="booked">Booked</option>
+            <option value="accepted">Accepted (booked)</option>
+            <option value="declined">Declined</option>
+            <option value="booked">Booked (old)</option>
             <option value="closed">Closed</option>
           </select>
           <input class="filter-input" id="inq-search" placeholder="Search by name, email, or event type..." oninput="renderInquiries()" />
@@ -948,7 +975,7 @@
                 <th>Contact</th>
                 <th>Event Type</th>
                 <th>Guests</th>
-                <th>Event Date</th>
+                <th>When &amp; Where</th>
                 <th>Message</th>
                 <th>Status</th>
                 <th>Received</th>
@@ -1662,6 +1689,43 @@
   </div>
 
   <!-- EVENT MODAL -->
+  <!-- ACCEPT INQUIRY → BOOK EVENT -->
+  <div id="accept-modal-overlay" class="modal-overlay" style="display:none;" onclick="if(event.target===this)closeAcceptModal()">
+    <div class="modal-box" style="max-width:480px;">
+      <div class="modal-header">
+        <span>Accept &amp; book event</span>
+        <button class="modal-close" onclick="closeAcceptModal()">×</button>
+      </div>
+      <div class="modal-body">
+        <div class="acc-client" id="acc-client"></div>
+        <div class="form-group">
+          <label class="form-label">Calendar name</label>
+          <input type="text" class="form-input" id="acc-name" maxlength="80" />
+          <div class="acc-hint">Private bookings never show on the website. Keep the name general (no client details).</div>
+        </div>
+        <div class="form-row">
+          <div class="form-group"><label class="form-label">Date</label><input type="date" class="form-input" id="acc-date" onchange="renderAcceptConflicts()" /></div>
+          <div class="form-group"><label class="form-label">Start</label><input type="time" class="form-input" id="acc-start" step="900" onchange="renderAcceptConflicts()" /></div>
+          <div class="form-group"><label class="form-label">End</label><input type="time" class="form-input" id="acc-end" step="900" onchange="renderAcceptConflicts()" /></div>
+        </div>
+        <div id="acc-conflicts"></div>
+        <div class="form-group">
+          <label class="form-label">Address (private)</label>
+          <input type="text" class="form-input" id="acc-address" maxlength="200" placeholder="Venue, street, city" />
+        </div>
+        <div class="form-group">
+          <label class="form-label">Calendar location (general)</label>
+          <input type="text" class="form-input" id="acc-location" maxlength="80" placeholder="e.g. Coral Gables" />
+        </div>
+        <div class="msg msg-error" id="acc-error"></div>
+      </div>
+      <div class="modal-footer">
+        <button class="modal-btn-save" id="acc-save" onclick="confirmAccept()">Accept &amp; add to calendar</button>
+        <button class="modal-btn-cancel" onclick="closeAcceptModal()">Cancel</button>
+      </div>
+    </div>
+  </div>
+
   <div id="event-modal-overlay" class="modal-overlay" style="display:none;">
     <div class="modal-box">
       <div class="modal-header">
@@ -2175,6 +2239,7 @@
       document.getElementById('inquiries-empty').style.display  = 'none';
       try {
         allInquiries = await adminFetchInquiries('order=created_at.desc');
+        if (!allEvents.length) { try { allEvents = await supaFetch('events?order=date_value.asc.nullslast'); } catch (e) { /* conflicts just won't show */ } }
         document.getElementById('badge-inquiries').textContent =
           allInquiries.filter(i => i.status === 'new').length;
         renderInquiries();
@@ -2204,49 +2269,59 @@
       document.getElementById('inquiries-table').style.display = 'table';
       document.getElementById('inquiries-empty').style.display = 'none';
 
+      const e = escAdmin;
       const inqHTML = filtered.map(i => {
         const date = i.created_at
           ? new Date(i.created_at).toLocaleDateString('en-US', { month:'short', day:'numeric', hour:'numeric', minute:'2-digit' })
           : '—';
         const evDate = i.event_date
-          ? new Date(i.event_date).toLocaleDateString('en-US', { month:'short', day:'numeric', year:'numeric' })
+          ? new Date(i.event_date + 'T12:00:00').toLocaleDateString('en-US', { weekday:'short', month:'short', day:'numeric', year:'numeric' })
           : '—';
-        const statusOpts = ['new','contacted','booked','closed'];
+        const when = i.start_time ? `${fmtTime12(i.start_time)}${i.end_time ? ' – ' + fmtTime12(i.end_time) : ''}` : '';
+        const statusOpts = ['new','contacted','accepted','declined','closed'];
+        if (i.status && !statusOpts.includes(i.status)) statusOpts.push(i.status);
+        // availability flag against the calendar (open inquiries only)
+        const conf = !i.event_id && i.event_date && !['declined','closed'].includes(i.status) ? findConflicts(i.event_date, i.start_time, i.end_time) : null;
+        const flag = conf && conf.list.length ? `<div class="inq-flag">⚠ ${conf.level === 'bad' ? 'Overlaps' : 'Same day as'} ${conf.list.length} booking${conf.list.length > 1 ? 's' : ''}</div>` : '';
+        const actions = i.event_id
+          ? `<span class="inq-booked">✓ On calendar</span> <button class="inq-btn link" onclick="unbookInquiry('${i.id}')">Undo</button>`
+          : (['declined','closed'].includes(i.status) ? '' :
+             `<button class="inq-btn" onclick="openAcceptModal('${i.id}')">Accept &amp; book</button><button class="inq-btn alt" onclick="declineInquiry('${i.id}')">Decline</button>`);
+        const whereWhen = `<div>${evDate}</div>${when ? `<div class="td-small">${e(when)}</div>` : ''}${i.address ? `<div class="td-small" style="white-space:normal;max-width:180px;">${e(i.address)}</div>` : ''}${flag}`;
+        const statusSel = `<select class="status-select" onchange="updateInquiryStatus('${i.id}', this.value)">
+                ${statusOpts.map(st => `<option value="${st}" ${i.status===st?'selected':''}>${st.charAt(0).toUpperCase()+st.slice(1)}</option>`).join('')}
+              </select>`;
 
         return {
           tableRow: `<tr>
-            <td><div class="td-name">${i.name || '—'}</div></td>
+            <td><div class="td-name">${e(i.name) || '—'}</div></td>
             <td>
-              <div>${i.email || '—'}</div>
-              <div class="td-small">${i.phone || ''}</div>
+              <div>${e(i.email) || '—'}</div>
+              <div class="td-small">${e(i.phone)}</div>
             </td>
-            <td>${i.event_type || '—'}</td>
-            <td>${i.guests || '—'}</td>
-            <td>${evDate}</td>
-            <td style="max-width:220px;white-space:normal;font-size:10px;color:#555;">${i.message || '—'}</td>
-            <td>
-              <select class="status-select" onchange="updateInquiryStatus('${i.id}', this.value)">
-                ${statusOpts.map(s => `<option value="${s}" ${i.status===s?'selected':''}>${s.charAt(0).toUpperCase()+s.slice(1)}</option>`).join('')}
-              </select>
-            </td>
+            <td>${e(i.event_type) || '—'}</td>
+            <td>${e(i.guests) || '—'}</td>
+            <td>${whereWhen}</td>
+            <td style="max-width:220px;white-space:normal;font-size:10px;color:#555;">${e(i.message) || '—'}</td>
+            <td>${statusSel}<div class="inq-actions">${actions}</div></td>
             <td><span class="td-small">${date}</span></td>
           </tr>`,
-          card: `<div class="m-card status-${i.status}">
+          card: `<div class="m-card status-${e(i.status)}">
             <div class="m-card-header">
               <div>
-                <div class="m-card-name">${i.name || '—'}</div>
+                <div class="m-card-name">${e(i.name) || '—'}</div>
                 <div class="td-small">${date}</div>
               </div>
-              <select class="status-select" onchange="updateInquiryStatus('${i.id}', this.value)">
-                ${statusOpts.map(s => `<option value="${s}" ${i.status===s?'selected':''}>${s.charAt(0).toUpperCase()+s.slice(1)}</option>`).join('')}
-              </select>
+              ${statusSel}
             </div>
-            <div class="m-card-row"><span class="m-card-label">Email</span><span class="m-card-val">${i.email || '—'}</span></div>
-            ${i.phone ? `<div class="m-card-row"><span class="m-card-label">Phone</span><span class="m-card-val">${i.phone}</span></div>` : ''}
-            <div class="m-card-row"><span class="m-card-label">Type</span><span class="m-card-val">${i.event_type || '—'}</span></div>
-            <div class="m-card-row"><span class="m-card-label">Guests</span><span class="m-card-val">${i.guests || '—'}</span></div>
-            <div class="m-card-row"><span class="m-card-label">Date</span><span class="m-card-val">${evDate}</span></div>
-            ${i.message ? `<div class="m-card-row"><span class="m-card-label">Notes</span><span class="m-card-val" style="font-size:10px;color:#555;">${i.message}</span></div>` : ''}
+            <div class="m-card-row"><span class="m-card-label">Email</span><span class="m-card-val">${e(i.email) || '—'}</span></div>
+            ${i.phone ? `<div class="m-card-row"><span class="m-card-label">Phone</span><span class="m-card-val">${e(i.phone)}</span></div>` : ''}
+            <div class="m-card-row"><span class="m-card-label">Type</span><span class="m-card-val">${e(i.event_type) || '—'}</span></div>
+            <div class="m-card-row"><span class="m-card-label">Guests</span><span class="m-card-val">${e(i.guests) || '—'}</span></div>
+            <div class="m-card-row"><span class="m-card-label">Date</span><span class="m-card-val">${evDate}${when ? ' · ' + e(when) : ''}${flag}</span></div>
+            ${i.address ? `<div class="m-card-row"><span class="m-card-label">Address</span><span class="m-card-val">${e(i.address)}</span></div>` : ''}
+            ${i.message ? `<div class="m-card-row"><span class="m-card-label">Notes</span><span class="m-card-val" style="font-size:10px;color:#555;">${e(i.message)}</span></div>` : ''}
+            <div class="inq-actions" style="margin-top:10px;">${actions}</div>
           </div>`
         };
       });
@@ -2255,7 +2330,110 @@
       document.getElementById('inquiries-cards').innerHTML = inqHTML.map(r => r.card).join('');
     }
 
+    const escAdmin = v => String(v ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+    function fmtTime12(t) {
+      if (!t) return '';
+      let [h, m] = String(t).split(':').map(Number);
+      const ap = h >= 12 ? 'PM' : 'AM'; h = h % 12 || 12;
+      return `${h}${m ? ':' + String(m).padStart(2, '0') : ''} ${ap}`;
+    }
+    const BOOKING_BUFFER_MIN = 60;   // setup + travel between bookings
+    const tMin = t => { if (!t) return null; const [h, m] = String(t).split(':').map(Number); return h * 60 + m; };
+    /** Other bookings on that date. level: 'ok' (none), 'warn' (same day, no overlap or unknown times), 'bad' (time overlap incl. buffer) */
+    function findConflicts(date, start, end, ignoreEventId) {
+      const s0 = tMin(start), e0 = tMin(end) ?? (s0 != null ? s0 + 180 : null);
+      const list = [];
+      let level = 'ok';
+      for (const ev of allEvents) {
+        if (String(ev.date_value || '').slice(0, 10) !== date || ev.id === ignoreEventId) continue;
+        const bs = tMin(ev.start_time), be = tMin(ev.end_time) ?? (bs != null ? bs + 240 : null);
+        let lv = 'warn';
+        if (s0 != null && bs != null && s0 < be + BOOKING_BUFFER_MIN && bs < e0 + BOOKING_BUFFER_MIN) lv = 'bad';
+        list.push({ ev, level: lv });
+        if (lv === 'bad') level = 'bad'; else if (level === 'ok') level = 'warn';
+      }
+      return { level, list };
+    }
+
+    async function bookingApi(payload) {
+      let pw = sessionStorage.getItem('admin_pw');
+      if (!pw) { pw = prompt('Re-enter the admin password to continue:'); if (!pw) throw new Error('Password required'); }
+      const res = await fetch('/.netlify/functions/admin-accept-inquiry', { method: 'POST', headers: { 'Content-Type': 'application/json', 'x-admin-password': pw }, body: JSON.stringify(payload) });
+      const out = await res.json().catch(() => ({}));
+      if (res.status === 401) { sessionStorage.removeItem('admin_pw'); throw new Error('Wrong admin password — try again.'); }
+      if (!res.ok) throw new Error(out.error || `Request failed (${res.status})`);
+      sessionStorage.setItem('admin_pw', pw);
+      return out;
+    }
+
+    let acceptingId = null;
+    function openAcceptModal(id) {
+      const i = allInquiries.find(x => x.id === id);
+      if (!i) return;
+      acceptingId = id;
+      document.getElementById('acc-client').innerHTML = `<b>${escAdmin(i.name || '—')}</b> · ${escAdmin(i.event_type || 'Event')}${i.guests ? ' · ' + escAdmin(i.guests) + ' guests' : ''}<br>${escAdmin(i.email || '')}${i.phone ? ' · ' + escAdmin(i.phone) : ''}`;
+      document.getElementById('acc-name').value = `Private ${i.event_type || 'Event'}`;
+      document.getElementById('acc-date').value = i.event_date || '';
+      document.getElementById('acc-start').value = (i.start_time || '').slice(0, 5);
+      document.getElementById('acc-end').value = (i.end_time || '').slice(0, 5);
+      document.getElementById('acc-address').value = i.address || '';
+      document.getElementById('acc-location').value = '';
+      document.getElementById('acc-error').style.display = 'none';
+      document.getElementById('acc-save').disabled = false;
+      renderAcceptConflicts();
+      document.getElementById('accept-modal-overlay').style.display = 'flex';
+    }
+    function closeAcceptModal() { document.getElementById('accept-modal-overlay').style.display = 'none'; acceptingId = null; }
+    function renderAcceptConflicts() {
+      const el = document.getElementById('acc-conflicts');
+      const date = document.getElementById('acc-date').value;
+      if (!date) { el.innerHTML = '<div class="acc-conf warn">Pick a date to check availability.</div>'; return; }
+      const c = findConflicts(date, document.getElementById('acc-start').value, document.getElementById('acc-end').value);
+      if (c.level === 'ok') { el.innerHTML = '<div class="acc-conf ok">✓ Nothing else on the calendar that day.</div>'; return; }
+      el.innerHTML = `<div class="acc-conf ${c.level}">${c.level === 'bad' ? '⚠ This overlaps another booking (incl. 1 hr setup/travel):' : 'Also on this day:'}
+        <ul>${c.list.map(x => `<li>${escAdmin(x.ev.name || 'Event')}${x.ev.start_time ? ' · ' + fmtTime12(x.ev.start_time) + (x.ev.end_time ? '–' + fmtTime12(x.ev.end_time) : '') : (x.ev.pickup_hours ? ' · ' + escAdmin(x.ev.pickup_hours) : ' · time not set')}</li>`).join('')}</ul></div>`;
+    }
+    async function confirmAccept() {
+      const err = document.getElementById('acc-error'), btn = document.getElementById('acc-save');
+      err.style.display = 'none';
+      const date = document.getElementById('acc-date').value, start = document.getElementById('acc-start').value, end = document.getElementById('acc-end').value;
+      if (!date) { err.textContent = 'Pick the event date.'; err.style.display = 'block'; return; }
+      if (start && end && end <= start) { err.textContent = 'End time must be after the start time.'; err.style.display = 'block'; return; }
+      if (findConflicts(date, start, end).level === 'bad' && !confirm('This overlaps another booking. Book it anyway?')) return;
+      btn.disabled = true; btn.textContent = 'Booking…';
+      try {
+        const out = await bookingApi({ action: 'accept', inquiry_id: acceptingId, event: {
+          name: document.getElementById('acc-name').value, date_value: date, start_time: start || null, end_time: end || null,
+          address: document.getElementById('acc-address').value, location: document.getElementById('acc-location').value } });
+        const i = allInquiries.find(x => x.id === acceptingId);
+        if (i) Object.assign(i, { status: 'accepted', event_id: out.event.id, event_date: date, start_time: start || null, end_time: end || null, address: document.getElementById('acc-address').value || null });
+        if (!allEvents.some(ev => ev.id === out.event.id)) allEvents.push(out.event);
+        closeAcceptModal();
+        renderInquiries();
+        document.getElementById('badge-inquiries').textContent = allInquiries.filter(x => x.status === 'new').length;
+        if (typeof renderCalendar === 'function' && document.getElementById('cal-grid')) { renderCalendar(); renderEventList(); }
+      } catch (e) { err.textContent = e.message; err.style.display = 'block'; }
+      btn.disabled = false; btn.textContent = 'Accept & add to calendar';
+    }
+    async function declineInquiry(id) {
+      if (!confirm('Mark this inquiry as declined?')) return;
+      try { await bookingApi({ action: 'decline', inquiry_id: id }); const i = allInquiries.find(x => x.id === id); if (i) i.status = 'declined'; renderInquiries(); document.getElementById('badge-inquiries').textContent = allInquiries.filter(x => x.status === 'new').length; }
+      catch (e) { alert(e.message); }
+    }
+    async function unbookInquiry(id) {
+      if (!confirm('Remove this booking from the calendar and set the inquiry back to Contacted?')) return;
+      try {
+        const i = allInquiries.find(x => x.id === id);
+        await bookingApi({ action: 'unbook', inquiry_id: id });
+        if (i) { allEvents = allEvents.filter(ev => ev.id !== i.event_id); Object.assign(i, { status: 'contacted', event_id: null }); }
+        renderInquiries();
+        if (document.getElementById('cal-grid')) { renderCalendar(); renderEventList(); }
+      } catch (e) { alert(e.message); }
+    }
+
     async function updateInquiryStatus(id, status) {
+      const cur = allInquiries.find(i => i.id === id);
+      if (status === 'accepted' && cur && !cur.event_id) { renderInquiries(); openAcceptModal(id); return; }
       await adminUpdateInquiry(id, { status });
       const inq = allInquiries.find(i => i.id === id);
       if (inq) {
@@ -2384,6 +2562,8 @@
         }
       }
       document.getElementById('badge-events').textContent = allEvents.filter(e => e.is_active).length;
+      // private bookings show their client details from the (admin-only) inquiry
+      if (!allInquiries.length && allEvents.some(e => e.kind === 'private')) { try { allInquiries = await adminFetchInquiries('order=created_at.desc'); } catch (e) { /* details just won't show */ } }
       renderCalendar();
       renderEventList();
     }
@@ -2425,7 +2605,7 @@
 
         html += `<div class="cal-day ${isToday ? 'today' : ''}">
           <span>${day}</span>
-          ${dayEvents.map(ev => `<div class="cal-day-dot ${ev.is_active ? '' : 'inactive'}" onclick="openEventModal('${ev.id}')" title="${ev.name}"></div>`).join('')}
+          ${dayEvents.map(ev => `<div class="cal-day-dot ${ev.kind === 'private' ? 'private' : ev.is_active ? '' : 'inactive'}" onclick="openEventModal('${ev.id}')" title="${escAdmin(ev.name)}${ev.kind === 'private' ? ' (private booking)' : ''}"></div>`).join('')}
         </div>`;
       }
 
@@ -2461,15 +2641,21 @@
       }
 
       document.getElementById('events-empty').style.display = 'none';
-      document.getElementById('events-list').innerHTML = allEvents.map(ev => `
-        <div class="event-card ${ev.is_active ? '' : 'inactive-event'}" onclick="openEventModal('${ev.id}')">
+      document.getElementById('events-list').innerHTML = allEvents.map(ev => {
+        const inq = ev.kind === 'private' && typeof allInquiries !== 'undefined' ? allInquiries.find(i => i.id === ev.inquiry_id || i.event_id === ev.id) : null;
+        const client = inq ? `<div class="event-card-meta" style="margin-top:2px;">👤 ${escAdmin(inq.name || '')}${inq.phone ? ' · ' + escAdmin(inq.phone) : ''}${inq.address ? ' · ' + escAdmin(inq.address) : ''}</div>` : '';
+        const badge = ev.kind === 'private' ? '<span class="event-card-badge private">Private booking</span>'
+          : `<span class="event-card-badge ${ev.is_active ? '' : 'inactive'}">${ev.is_active ? 'Active' : 'Inactive'}</span>`;
+        return `
+        <div class="event-card ${ev.is_active || ev.kind === 'private' ? '' : 'inactive-event'}" onclick="openEventModal('${ev.id}')">
           <div>
-            <div class="event-card-name">${ev.name || 'Untitled Event'}</div>
-            <div class="event-card-meta">${[ev.date, ev.location, ev.pickup_hours].filter(Boolean).join(' · ')}</div>
+            <div class="event-card-name">${escAdmin(ev.name || 'Untitled Event')}</div>
+            <div class="event-card-meta">${[ev.date, ev.location, ev.pickup_hours].filter(Boolean).map(escAdmin).join(' · ')}</div>
+            ${client}
           </div>
-          <span class="event-card-badge ${ev.is_active ? '' : 'inactive'}">${ev.is_active ? 'Active' : 'Inactive'}</span>
-        </div>
-      `).join('');
+          ${badge}
+        </div>`;
+      }).join('');
     }
 
     function openEventModal(eventId) {
@@ -2563,6 +2749,8 @@
       const isActive   = document.getElementById('ev-active-input').checked;
 
       if (!name) { errorEl.textContent = 'Event name is required.'; errorEl.style.display = 'block'; return; }
+      const editingEv = editingEventId && allEvents.find(e => e.id === editingEventId);
+      if (editingEv && editingEv.kind === 'private' && isActive && !confirm('This is a private booking. Making it Active shows it on the website with pre-orders open. Continue?')) return;
       if (!dateInput) { errorEl.textContent = 'Please select a date using the date picker (needed for the calendar view).'; errorEl.style.display = 'block'; return; }
       if (!dateText) { errorEl.textContent = 'Display date text is required (e.g. "Saturday, July 19").'; errorEl.style.display = 'block'; return; }
 
