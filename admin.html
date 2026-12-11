@@ -718,6 +718,25 @@
     .modal-btn-delete { background: var(--red-bg); color: var(--red); }
     .modal-btn-delete:hover { background: #ffdada; }
 
+
+    /* ── Sales tax panel ── */
+    .tax-banner { font-size:12px; line-height:1.6; padding:12px 16px; border-radius:4px; margin-bottom:18px; border:1px solid var(--border); background:var(--white); }
+    .tax-banner.off { background:#fff8e1; border-color:#ffe082; }
+    .tax-banner.warn { background:#fff3f0; border-color:#ffccbc; }
+    .tax-dr15 { margin-top:18px; background:var(--black); color:var(--white); border-radius:6px; padding:20px 22px; font-size:12px; line-height:1.8; }
+    .tax-dr15 h4 { margin:0 0 8px; font-size:9px; letter-spacing:2px; text-transform:uppercase; opacity:.55; font-weight:700; }
+    .tax-dr15 .line { display:flex; justify-content:space-between; gap:16px; border-bottom:1px solid rgba(248,246,242,.12); padding:4px 0; }
+    .tax-dr15 .line b { font-variant-numeric: tabular-nums; }
+    .tax-settings { background:var(--white); border:1px solid var(--border); border-radius:6px; padding:20px; max-width:760px; }
+    .tax-toggle { display:flex; gap:10px; align-items:center; font-size:13px; margin-bottom:16px; }
+    .tax-county-row { display:flex; gap:8px; margin-bottom:6px; }
+    .tax-county-row .form-input { margin:0; }
+    .tax-settings .form-row { display:flex; gap:14px; flex-wrap:wrap; }
+    .tax-settings .form-group { flex:1; min-width:220px; margin-bottom:14px; }
+    .tax-settings .form-label { display:block; font-size:9px; font-weight:700; letter-spacing:1.5px; text-transform:uppercase; color:#888; margin-bottom:6px; }
+    .tax-settings .form-input { width:100%; box-sizing:border-box; padding:10px 12px; border:1px solid var(--border); border-radius:4px; font:inherit; font-size:13px; background:#fff; }
+    .tax-fine { font-size:11px; color:#888; line-height:1.6; margin:14px 0 0; }
+    #tax-table td:not(:first-child), #tax-table th:not(:first-child) { text-align:right; font-variant-numeric: tabular-nums; }
   </style>
   <!-- Refresh button: only shown when launched from the home screen,
        where iOS hides Safari's toolbar (and its reload button). -->
@@ -865,6 +884,9 @@
       </button>
       <button class="tab" onclick="switchTab('reports', this)">
         Reports
+      </button>
+      <button class="tab" onclick="switchTab('tax', this)">
+        Sales Tax
       </button>
       <button class="tab" onclick="switchTab('costs', this)">
         Costs
@@ -1182,6 +1204,86 @@
             </thead>
             <tbody id="top-items-body"></tbody>
           </table>
+        </div>
+      </div>
+
+
+      <!-- ── SALES TAX PANEL ── -->
+      <div class="panel" id="panel-tax">
+        <div class="filter-bar" style="flex-wrap:wrap;gap:8px;">
+          <select class="filter-select" id="tax-period-kind" onchange="taxPopulatePeriods(); renderTaxReport()">
+            <option value="month">Monthly</option>
+            <option value="quarter">Quarterly</option>
+            <option value="semi">Semiannual</option>
+            <option value="year">Annual</option>
+          </select>
+          <select class="filter-select" id="tax-period" onchange="renderTaxReport()"></select>
+          <label style="font-size:11px;display:flex;align-items:center;gap:6px;">
+            <input type="checkbox" id="tax-include-reserved" checked onchange="renderTaxReport()"> Count pay-at-event orders not yet marked picked up
+          </label>
+          <button class="refresh-btn" style="background:var(--white);color:var(--black);border:1px solid var(--border);" onclick="loadTaxReport(true)">↻ Refresh</button>
+          <button class="refresh-btn" onclick="exportTaxCsv()">↓ Export CSV</button>
+        </div>
+
+        <div class="tax-banner" id="tax-status-banner"></div>
+
+        <div class="stats-row">
+          <div class="stat-card"><div class="stat-card-label">Gross Sales</div><div class="stat-card-value" id="tax-gross">—</div></div>
+          <div class="stat-card"><div class="stat-card-label">Taxable Sales</div><div class="stat-card-value" id="tax-taxable">—</div></div>
+          <div class="stat-card"><div class="stat-card-label">Tax Collected</div><div class="stat-card-value" id="tax-collected">—</div></div>
+          <div class="stat-card"><div class="stat-card-label">Return Due</div><div class="stat-card-value" id="tax-due-date" style="font-size:18px;">—</div></div>
+        </div>
+
+        <div class="section-label" style="margin-top:8px;">By County</div>
+        <div class="table-wrap">
+          <div class="loading" id="tax-loading">Loading…</div>
+          <table id="tax-table" style="display:none;">
+            <thead><tr><th>County</th><th>Orders</th><th>Gross Sales</th><th>Taxable Sales</th><th>State Tax (6%)</th><th>County Surtax</th><th>Total Tax</th></tr></thead>
+            <tbody id="tax-body"></tbody>
+          </table>
+        </div>
+
+        <div class="tax-dr15" id="tax-dr15"></div>
+
+        <div class="section-label" style="margin-top:28px;">Tax Settings</div>
+        <div class="tax-settings">
+          <label class="tax-toggle"><input type="checkbox" id="tx-enabled"> <span><strong>Charge sales tax</strong> on online, pay-at-event and Counter Mode orders</span></label>
+          <div class="form-row">
+            <div class="form-group">
+              <label class="form-label">Pricing</label>
+              <select class="form-input" id="tx-mode">
+                <option value="add">Add tax at checkout (menu prices are before tax)</option>
+                <option value="included">Menu prices already include tax</option>
+              </select>
+            </div>
+            <div class="form-group">
+              <label class="form-label">Florida state rate (%)</label>
+              <input type="number" step="0.001" min="0" max="20" class="form-input" id="tx-state-rate">
+            </div>
+          </div>
+          <label class="form-label">Counties &amp; surtax (%)</label>
+          <div id="tx-counties"></div>
+          <button type="button" class="refresh-btn" style="background:var(--white);color:var(--black);border:1px solid var(--border);margin:6px 0 14px;" onclick="taxAddCounty()">+ Add county</button>
+          <div class="form-row">
+            <div class="form-group">
+              <label class="form-label">Default county (events without one)</label>
+              <select class="form-input" id="tx-default-county"></select>
+            </div>
+            <div class="form-group">
+              <label class="form-label">Filing frequency (from your DOR notice)</label>
+              <select class="form-input" id="tx-frequency">
+                <option value="monthly">Monthly</option>
+                <option value="quarterly">Quarterly</option>
+                <option value="semiannual">Semiannual</option>
+                <option value="annual">Annual</option>
+              </select>
+            </div>
+          </div>
+          <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;">
+            <button class="refresh-btn" onclick="saveTaxSettings()">Save Tax Settings</button>
+            <span id="tx-save-msg" style="font-size:12px;"></span>
+          </div>
+          <p class="tax-fine">Each event uses the county set on it (Events → edit event → Tax county). Rates: FL DOR form DR-15DSS lists every county's surtax for the year — check it each January. Tax is rounded to the nearest cent, as Florida requires.</p>
         </div>
       </div>
 
@@ -1756,6 +1858,10 @@
           <input type="text" class="form-input" id="ev-hours-input" placeholder="9 AM – 11 AM" />
         </div>
         <div class="form-group">
+          <label class="form-label">Tax county (where the sales happen)</label>
+          <select class="form-input" id="ev-county-input"></select>
+        </div>
+        <div class="form-group">
           <label class="form-label">Order Cutoff (date & time)</label>
           <input type="datetime-local" class="form-input" id="ev-cutoff-input" />
         </div>
@@ -1867,6 +1973,7 @@
   </div>
 
   <script src="js/admin-session.js"></script>
+  <script src="js/tax-calc.js"></script>
   <script src="js/landing-schema.js"></script>
   <script>
     // ─── CONFIG ──────────────────────────────────────────
@@ -1935,6 +2042,7 @@
       loadReports();
       loadIngredients();
       loadLoyaltySettings().then(loadLoyaltyMembers);
+      loadTaxSettings();
     }
 
     function updateClock() {
@@ -1961,6 +2069,7 @@
         lpLoadedOnce = true;
         loadLanding();
       }
+      if (name === 'tax') loadTaxReport(false);
       if (name === 'yours' && !yrLoadedOnce) {
         yrLoadedOnce = true;
         loadYours();
@@ -2682,6 +2791,7 @@
         document.getElementById('ev-date-text-input').value = ev.date || '';
         document.getElementById('ev-location-input').value  = ev.location || '';
         document.getElementById('ev-hours-input').value      = ev.pickup_hours || '';
+        taxFillCountySelect(document.getElementById('ev-county-input'), ev.tax_county || '');
         document.getElementById('ev-active-input').checked   = !!ev.is_active;
         document.getElementById('ev-delete-btn').style.display = 'inline-block';
 
@@ -2720,6 +2830,7 @@
         document.getElementById('ev-date-text-input').value = '';
         document.getElementById('ev-location-input').value = '';
         document.getElementById('ev-hours-input').value = '';
+        taxFillCountySelect(document.getElementById('ev-county-input'), '');
         document.getElementById('ev-cutoff-input').value = '';
         document.getElementById('ev-slot-cap-input').value = 3;
         document.getElementById('ev-active-input').checked = true;
@@ -2774,6 +2885,7 @@
         is_active: isActive,
         order_cutoff: cutoffRaw ? new Date(cutoffRaw).toISOString() : null,
         max_items_per_slot: slotCapRaw !== '' ? parseInt(slotCapRaw) : 3,
+        tax_county: document.getElementById('ev-county-input').value || null,
       };
 
       try {
@@ -2785,8 +2897,9 @@
         }
 
         if (!res.ok) {
-          // Retry without date_value in case that column doesn't exist
+          // Retry without newer columns in case they don't exist yet
           delete payload.date_value;
+          delete payload.tax_county;
           const retry = editingEventId
             ? await adminUpdateRow('events', editingEventId, payload)
             : await adminCreateRow('events', payload);
@@ -2818,6 +2931,233 @@
       }
     }
 
+
+
+    // ─── SALES TAX ───────────────────────────────────────
+    // Settings live in tax_settings (row id 1) and are applied server-side by create-order (js/tax-calc.js).
+    // The report totals what was actually charged on each order, grouped by the county it was taxed in.
+    const taxEsc = v => String(v ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+    let taxSettingsRow = null, taxOrders = [], taxLoadedAt = 0;
+    const taxMoney = c => '$' + ((c || 0) / 100).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+
+    async function loadTaxSettings() {
+      try {
+        const rows = await supaFetch('tax_settings?id=eq.1&select=*');
+        taxSettingsRow = DCCTax.normalize(rows[0] || null);
+        taxSettingsRow._exists = !!rows[0];
+      } catch (e) { taxSettingsRow = DCCTax.normalize(null); taxSettingsRow._exists = false; }
+      return taxSettingsRow;
+    }
+
+    function taxFillCountySelect(sel, value) {
+      const s = taxSettingsRow || DCCTax.normalize(null);
+      sel.innerHTML = `<option value="">Default (${taxEsc(s.default_county || '—')})</option>` +
+        s.counties.map(c => `<option value="${taxEsc(c.name)}">${taxEsc(c.name)} — ${s.state_rate + c.surtax}%</option>`).join('');
+      if (value && !s.counties.find(c => c.name === value)) sel.insertAdjacentHTML('beforeend', `<option value="${taxEsc(value)}">${taxEsc(value)}</option>`);
+      sel.value = value || '';
+    }
+
+    function taxRenderSettings() {
+      const s = taxSettingsRow;
+      document.getElementById('tx-enabled').checked = !!s.enabled;
+      document.getElementById('tx-mode').value = s.pricing_mode;
+      document.getElementById('tx-state-rate').value = s.state_rate;
+      document.getElementById('tx-frequency').value = s.filing_frequency || 'monthly';
+      const box = document.getElementById('tx-counties');
+      box.innerHTML = '';
+      s.counties.forEach(c => taxAddCounty(c));
+      taxRefreshDefaultSelect(s.default_county);
+    }
+    function taxAddCounty(c) {
+      const row = document.createElement('div');
+      row.className = 'tax-county-row';
+      row.innerHTML = `<input class="form-input" placeholder="County" style="flex:2" value="${taxEsc((c && c.name) || '')}" oninput="taxRefreshDefaultSelect()">
+        <input class="form-input" type="number" step="0.001" min="0" max="5" placeholder="Surtax %" style="flex:1" value="${c ? c.surtax : ''}">
+        <button type="button" class="refresh-btn" style="background:var(--white);color:var(--black);border:1px solid var(--border);" onclick="this.parentNode.remove(); taxRefreshDefaultSelect()">✕</button>`;
+      document.getElementById('tx-counties').appendChild(row);
+      if (!c) taxRefreshDefaultSelect();
+    }
+    function taxReadCounties() {
+      return [...document.querySelectorAll('#tx-counties .tax-county-row')].map(r => {
+        const [n, v] = r.querySelectorAll('input');
+        return { name: n.value.trim(), surtax: parseFloat(v.value) || 0 };
+      }).filter(c => c.name);
+    }
+    function taxRefreshDefaultSelect(value) {
+      const sel = document.getElementById('tx-default-county');
+      const cur = value !== undefined ? value : sel.value;
+      sel.innerHTML = taxReadCounties().map(c => `<option>${taxEsc(c.name)}</option>`).join('');
+      if (cur) sel.value = cur;
+    }
+
+    async function saveTaxSettings() {
+      const msg = document.getElementById('tx-save-msg');
+      const counties = taxReadCounties();
+      const data = {
+        enabled: document.getElementById('tx-enabled').checked,
+        pricing_mode: document.getElementById('tx-mode').value,
+        state_rate: parseFloat(document.getElementById('tx-state-rate').value) || 0,
+        counties,
+        default_county: document.getElementById('tx-default-county').value || (counties[0] || {}).name || null,
+        filing_frequency: document.getElementById('tx-frequency').value,
+        updated_at: new Date().toISOString(),
+      };
+      if (data.enabled && !counties.length) { msg.style.color = '#c00'; msg.textContent = 'Add at least one county.'; return; }
+      if (data.enabled && !confirm(`Charge ${data.state_rate}% state tax + county surtax on every new order${data.pricing_mode === 'add' ? ', added on top of menu prices' : ' (included in menu prices)'}?`)) return;
+      msg.style.color = ''; msg.textContent = 'Saving…';
+      try {
+        const res = taxSettingsRow && taxSettingsRow._exists
+          ? await adminUpdateRow('tax_settings', 1, data)
+          : await adminCreateRow('tax_settings', Object.assign({ id: 1 }, data));
+        if (!res.ok) throw new Error(await res.text());
+        await loadTaxSettings();
+        taxRenderSettings(); renderTaxReport();
+        msg.style.color = '#2e7d32'; msg.textContent = data.enabled ? '✓ Saved — new orders now include sales tax.' : '✓ Saved — sales tax is off.';
+      } catch (e) { msg.style.color = '#c00'; msg.textContent = 'Could not save: ' + e.message; }
+    }
+
+    // periods in Florida time
+    function taxPeriodList(kind) {
+      const now = new Date(); const out = [];
+      const y0 = now.getFullYear(), m0 = now.getMonth();
+      const span = { month: 1, quarter: 3, semi: 6, year: 12 }[kind];
+      let start = new Date(y0, Math.floor(m0 / span) * span, 1);
+      for (let i = 0; i < 12; i++) {
+        const end = new Date(start.getFullYear(), start.getMonth() + span, 1);
+        const label = kind === 'month' ? start.toLocaleDateString('en-US', { month: 'long', year: 'numeric' })
+          : kind === 'quarter' ? `Q${Math.floor(start.getMonth() / 3) + 1} ${start.getFullYear()}`
+          : kind === 'semi' ? `${start.getMonth() ? 'Jul–Dec' : 'Jan–Jun'} ${start.getFullYear()}`
+          : String(start.getFullYear());
+        out.push({ start, end, label });
+        start = new Date(start.getFullYear(), start.getMonth() - span, 1);
+      }
+      return out;
+    }
+    function taxPopulatePeriods() {
+      const kind = document.getElementById('tax-period-kind').value;
+      const sel = document.getElementById('tax-period');
+      const list = taxPeriodList(kind);
+      sel.innerHTML = list.map((p, i) => `<option value="${i}">${p.label}${i === 0 ? ' (current)' : ''}</option>`).join('');
+      // default to the last completed period — that's the one being filed
+      sel.value = list.length > 1 ? '1' : '0';
+    }
+    function taxSelectedPeriod() {
+      return taxPeriodList(document.getElementById('tax-period-kind').value)[+document.getElementById('tax-period').value || 0];
+    }
+
+    async function loadTaxReport(force) {
+      if (!document.getElementById('tax-period').options.length) {
+        await loadTaxSettings();
+        const f = taxSettingsRow.filing_frequency;
+        document.getElementById('tax-period-kind').value = f === 'quarterly' ? 'quarter' : f === 'semiannual' ? 'semi' : f === 'annual' ? 'year' : 'month';
+        taxPopulatePeriods();
+        taxRenderSettings();
+      }
+      if (force || Date.now() - taxLoadedAt > 60e3) {
+        document.getElementById('tax-loading').style.display = 'block';
+        try {
+          const since = new Date(new Date().getFullYear() - 1, 0, 1).toISOString();
+          taxOrders = await adminFetchOrders(`select=*&created_at=gte.${encodeURIComponent(since)}&status=in.(paid,reserved,fulfilled)&order=created_at.asc&limit=20000`);
+          taxLoadedAt = Date.now();
+        } catch (e) {
+          document.getElementById('tax-loading').textContent = 'Could not load orders: ' + e.message;
+          return;
+        }
+      }
+      renderTaxReport();
+    }
+
+    function taxRowsForPeriod() {
+      const p = taxSelectedPeriod();
+      const withReserved = document.getElementById('tax-include-reserved').checked;
+      return taxOrders.filter(o => {
+        const t = new Date(o.created_at);
+        if (t < p.start || t >= p.end) return false;
+        return o.status !== 'reserved' || withReserved;
+      });
+    }
+
+    function renderTaxReport() {
+      if (!taxSettingsRow) return;
+      const p = taxSelectedPeriod();
+      if (!p) return;
+      const rows = taxRowsForPeriod();
+      const by = {};
+      let gross = 0, taxable = 0, tax = 0, untaxedGross = 0, untaxedCount = 0;
+      rows.forEach(o => {
+        const t = o.tax_cents || 0;
+        const key = t > 0 ? (o.tax_county || 'Unassigned') : 'No tax charged';
+        const g = by[key] || (by[key] = { n: 0, gross: 0, taxable: 0, state: 0, surtax: 0, tax: 0 });
+        const total = o.total_cents || 0;
+        const tx = t > 0 ? (o.subtotal_cents != null ? (o.tax_included ? total - t : o.subtotal_cents) : total - t) : 0;
+        g.n++; g.gross += total; g.taxable += tx; g.tax += t;
+        g.surtax += o.surtax_cents || 0; g.state += t - (o.surtax_cents || 0);
+        gross += total; taxable += tx; tax += t;
+        if (!t) { untaxedGross += total; untaxedCount++; }
+      });
+
+      // due date: 20th of the month after the period (next business day if it lands on a weekend/holiday)
+      const due = new Date(p.end.getFullYear(), p.end.getMonth(), 20);
+      document.getElementById('tax-gross').textContent = taxMoney(gross);
+      document.getElementById('tax-taxable').textContent = taxMoney(taxable);
+      document.getElementById('tax-collected').textContent = taxMoney(tax);
+      document.getElementById('tax-due-date').textContent = due.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
+
+      const s = taxSettingsRow;
+      const banner = document.getElementById('tax-status-banner');
+      const notes = [];
+      if (!s.enabled) notes.push('<strong>Sales tax is currently OFF.</strong> Orders are not being charged tax. Turn it on in Tax Settings below once you have your Florida sales tax certificate.');
+      else notes.push(`<strong>Charging sales tax:</strong> ${s.state_rate}% state + county surtax (${s.counties.map(c => `${taxEsc(c.name)} ${s.state_rate + c.surtax}%`).join(', ')}), ${s.pricing_mode === 'add' ? 'added at checkout' : 'included in menu prices'}.`);
+      if (untaxedCount) notes.push(`${untaxedCount} order${untaxedCount === 1 ? '' : 's'} in this period (${taxMoney(untaxedGross)}) had no tax charged. Florida still treats prepared coffee as taxable — ask your accountant whether to remit tax on these (commonly by backing it out of the amount received).`);
+      notes.push('Only sales entered in this system are counted — add any cash or card sales rung up elsewhere when you file.');
+      banner.className = 'tax-banner' + (!s.enabled ? ' off' : untaxedCount ? ' warn' : '');
+      banner.innerHTML = notes.join('<br>');
+
+      document.getElementById('tax-loading').style.display = 'none';
+      const table = document.getElementById('tax-table');
+      table.style.display = '';
+      const keys = Object.keys(by).sort((a, b) => (a === 'No tax charged') - (b === 'No tax charged') || a.localeCompare(b));
+      document.getElementById('tax-body').innerHTML = keys.length ? keys.map(k => {
+        const g = by[k];
+        return `<tr><td>${taxEsc(k)}</td><td>${g.n}</td><td>${taxMoney(g.gross)}</td><td>${taxMoney(g.taxable)}</td><td>${taxMoney(g.state)}</td><td>${taxMoney(g.surtax)}</td><td><strong>${taxMoney(g.tax)}</strong></td></tr>`;
+      }).join('') + `<tr style="font-weight:700;"><td>Total</td><td>${rows.length}</td><td>${taxMoney(gross)}</td><td>${taxMoney(taxable)}</td><td>${taxMoney(tax - keys.reduce((a, k) => a + by[k].surtax, 0))}</td><td>${taxMoney(keys.reduce((a, k) => a + by[k].surtax, 0))}</td><td>${taxMoney(tax)}</td></tr>`
+        : `<tr><td colspan="7" style="text-align:center;color:#999;">No sales in ${taxEsc(p.label)}</td></tr>`;
+
+      // DR-15 helper (Line numbers from the Florida DR-15 Sales and Use Tax Return)
+      const surtaxTotal = keys.reduce((a, k) => a + by[k].surtax, 0);
+      const exempt = gross - taxable - tax;       // untaxed sales (shown as-is; confirm with your accountant)
+      const allowance = Math.min(Math.round(Math.min(tax, 120000) * 0.025), 3000);
+      const surtaxLines = keys.filter(k => by[k].surtax > 0).map(k =>
+        `<div class="line"><span>Discretionary sales surtax — ${taxEsc(k)} County (taxable ${taxMoney(by[k].taxable)})</span><b>${taxMoney(by[k].surtax)}</b></div>`).join('');
+      document.getElementById('tax-dr15').innerHTML = `
+        <h4>For your DR-15 return · ${taxEsc(p.label)}</h4>
+        <div class="line"><span>Line A · Gross sales (before tax)</span><b>${taxMoney(gross - tax)}</b></div>
+        <div class="line"><span>Line A · Exempt sales${exempt > 0 ? ' — includes untaxed orders, review with your accountant' : ''}</span><b>${taxMoney(exempt)}</b></div>
+        <div class="line"><span>Line A · Taxable amount</span><b>${taxMoney(taxable)}</b></div>
+        <div class="line"><span>Line A · Tax due (state + surtax)</span><b>${taxMoney(tax)}</b></div>
+        ${surtaxLines}
+        <div class="line"><span>Collection allowance if you file &amp; pay electronically on time (2.5% of first $1,200, max $30)</span><b>−${taxMoney(allowance)}</b></div>
+        <div class="line" style="border:0;"><span><strong>Estimated amount to pay</strong> · due ${due.toLocaleDateString('en-US', { month: 'long', day: 'numeric' })} (e-file by 5 PM ET the business day before)</span><b>${taxMoney(tax - allowance)}</b></div>`;
+    }
+
+    function exportTaxCsv() {
+      const p = taxSelectedPeriod();
+      const rows = taxRowsForPeriod();
+      const cell = v => { const x = v == null ? '' : String(v); return /[",\n]/.test(x) ? `"${x.replace(/"/g, '""')}"` : x; };
+      const d = c => ((c || 0) / 100).toFixed(2);
+      const lines = [['Date', 'Order ID', 'PIN', 'Event', 'Status', 'Payment', 'County', 'Rate %', 'Subtotal', 'Taxable', 'State tax', 'Surtax', 'Total tax', 'Total charged'].join(',')];
+      rows.forEach(o => {
+        const t = o.tax_cents || 0;
+        const taxable = t ? (o.tax_included ? (o.total_cents || 0) - t : (o.subtotal_cents || 0)) : 0;
+        lines.push([new Date(o.created_at).toLocaleString('en-US', { timeZone: 'America/New_York' }), o.id, o.pickup_pin, o.event_name, o.status, o.payment_method,
+          t ? o.tax_county : '', t ? o.tax_rate : 0, d(o.subtotal_cents != null ? o.subtotal_cents : o.total_cents), d(taxable), d(t - (o.surtax_cents || 0)), d(o.surtax_cents), d(t), d(o.total_cents)].map(cell).join(','));
+      });
+      const blob = new Blob([lines.join('\n')], { type: 'text/csv' });
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(blob);
+      a.download = `distinct-sales-tax-${p.label.replace(/\W+/g, '-').toLowerCase()}.csv`;
+      document.body.appendChild(a); a.click(); a.remove();
+    }
 
     // ─── ADD-ONS & MILK OPTIONS MANAGEMENT ────────────────
     let allAddons = [];

@@ -289,6 +289,7 @@
 </div>
 
 <script src="js/admin-session.js"></script>
+<script src="js/tax-calc.js"></script>
 <script>
 // Counter Mode logs orders as already paid, so it's staff-only: sign in once (12h session).
 AdminSession.gate('Counter Mode logs paid orders — staff sign-in required.');
@@ -302,10 +303,14 @@ let drinkUidCounter = 0;
 let milkOptions = [];
 let addonOptions = [];
 let activeEvent = null;
+let taxSettings = null;   // Admin → Tax; create-order adds the same tax server-side
+function cartTax() { return DCCTax.compute(calcTotalCents(), activeEvent && activeEvent.tax_county, taxSettings); }
+async function loadTax() { try { taxSettings = (await sbFetch('tax_settings?id=eq.1&select=*'))[0] || null; } catch (e) { taxSettings = null; } }
 let configuringUid = null; // which drink the drawer is currently editing
 
 window.addEventListener('load', async () => {
-  await Promise.allSettled([loadMenu(), loadAddons(), loadEvent()]);
+  await Promise.allSettled([loadMenu(), loadAddons(), loadEvent(), loadTax()]);
+  updateCartBar();
 });
 
 async function sbFetch(path) {
@@ -471,9 +476,10 @@ function calcTotalCents() {
 }
 
 function updateCartBar() {
-  const total = calcTotalCents();
+  const tx = cartTax();
   document.getElementById('cart-count').textContent = drinks.length;
-  document.getElementById('cart-total').textContent = `$${(total/100).toFixed(2)}`;
+  document.getElementById('cart-total').innerHTML = `$${(tx.total_cents/100).toFixed(2)}` +
+    (tx.tax_cents > 0 ? `<div style="font-size:10px;font-weight:500;opacity:.6;">${tx.tax_included ? 'incl.' : '+'} $${(tx.tax_cents/100).toFixed(2)} tax</div>` : '');
   document.getElementById('charge-btn').disabled = drinks.length === 0;
 }
 
@@ -592,6 +598,8 @@ async function logOrder() {
       body: JSON.stringify(orderData),
     });
     if (!r.ok) throw new Error(`Save failed: ${await r.text()}`);
+    const savedOrder = await r.json().catch(() => ({}));
+    const chargedNote = savedOrder.total_cents ? ` · $${(savedOrder.total_cents/100).toFixed(2)}${savedOrder.tax_cents > 0 ? ' incl. tax' : ''}` : '';
 
     // Success — reset the cart immediately and show a quick confirmation,
     // no page navigation, ready for the very next order right away.
@@ -606,7 +614,7 @@ async function logOrder() {
     errorEl.style.background = '#e8f5e9';
     errorEl.style.borderColor = '#a5d6a7';
     errorEl.style.color = '#1b5e20';
-    errorEl.textContent = `✓ Order logged${loggedName ? ` for ${loggedName}` : ''} — PIN ${pin}. Ready for the next order.`;
+    errorEl.textContent = `✓ Order logged${loggedName ? ` for ${loggedName}` : ''} — PIN ${pin}${chargedNote}. Ready for the next order.`;
     errorEl.style.display = 'block';
     setTimeout(() => { errorEl.style.display = 'none'; }, 4000);
 

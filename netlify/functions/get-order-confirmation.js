@@ -19,15 +19,12 @@ exports.handler = async (event) => {
       return { statusCode: 400, body: JSON.stringify({ error: 'order_id is required' }) };
     }
 
-    const res = await fetch(
-      `${SUPABASE_URL}/rest/v1/orders?id=eq.${orderId}&select=customer_name,pickup_time,event_name,event_date,total_cents,pickup_pin`,
-      {
-        headers: {
-          'apikey': SUPABASE_SERVICE_KEY,
-          'Authorization': `Bearer ${SUPABASE_SERVICE_KEY}`,
-        },
-      }
-    );
+    const base = 'customer_name,pickup_time,event_name,event_date,total_cents,pickup_pin';
+    const get = cols => fetch(`${SUPABASE_URL}/rest/v1/orders?id=eq.${encodeURIComponent(orderId)}&select=${cols}`, {
+      headers: { 'apikey': SUPABASE_SERVICE_KEY, 'Authorization': `Bearer ${SUPABASE_SERVICE_KEY}` },
+    });
+    let res = await get(base + ',tax_cents,tax_rate,tax_included');
+    if (!res.ok) res = await get(base);   // tax columns not migrated yet
 
     if (!res.ok) throw new Error(await res.text());
     const [order] = await res.json();

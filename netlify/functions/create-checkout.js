@@ -74,6 +74,18 @@ exports.handler = async (event) => {
       });
     });
 
+    // Florida sales tax, as calculated and saved by create-order (added on top unless prices include it)
+    if (order.tax_cents > 0 && !order.tax_included) {
+      lineItems.push({
+        price_data: {
+          currency: 'usd',
+          product_data: { name: `Sales tax (${Number(order.tax_rate)}%${order.tax_county ? ' · ' + order.tax_county + ' County' : ''})` },
+          unit_amount: order.tax_cents,
+        },
+        quantity: 1,
+      });
+    }
+
     const session = await stripe.checkout.sessions.create({
       payment_method_types: ['card'],
       mode: 'payment',

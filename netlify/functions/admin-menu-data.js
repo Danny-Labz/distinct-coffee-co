@@ -13,7 +13,7 @@ const { requireAdmin } = require('../lib/admin-auth');
 const SUPABASE_URL = 'https://qjsitqvfimwiuoojsoge.supabase.co';
 const SUPABASE_SERVICE_KEY = process.env.SUPABASE_SERVICE_KEY;
 
-const ALLOWED_TABLES = new Set(['menu_items', 'recipe_items', 'ingredients', 'events']);
+const ALLOWED_TABLES = new Set(['menu_items', 'recipe_items', 'ingredients', 'events', 'tax_settings']);
 
 exports.handler = async (event) => {
   const denied = requireAdmin(event);   // signed-in admins only (netlify/lib/admin-auth.js)

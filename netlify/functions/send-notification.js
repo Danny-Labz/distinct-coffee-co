@@ -68,6 +68,12 @@ async function orderEmails(order) {
   }
   const addons   = data.addons && data.addons.length ? data.addons.join(', ') : 'None';
   const total    = data.total_cents ? `$${(data.total_cents / 100).toFixed(2)}` : '—';
+  const money    = c => `$${((c || 0) / 100).toFixed(2)}`;
+  const taxLine  = order.tax_cents > 0
+    ? `<p style="font-size:12px;color:#777;margin:12px 0 0;">${order.tax_included
+        ? `Includes ${money(order.tax_cents)} sales tax (${Number(order.tax_rate)}%)`
+        : `Subtotal ${money(order.subtotal_cents)} · Sales tax (${Number(order.tax_rate)}%) ${money(order.tax_cents)}`}</p>`
+    : '';
   const payLabel = data.payment_method === 'pay_at_event' ? 'Pay at Event (cash or card)' : 'Paid Online';
   const pin      = data.pickup_pin || '—';
 
@@ -93,6 +99,7 @@ async function orderEmails(order) {
         <div style="background:#f8f6f2;padding:20px 24px;border-radius:2px;margin-bottom:24px;">
           <p style="font-size:10px;color:#888;letter-spacing:2px;text-transform:uppercase;margin:0 0 12px;">Order Items</p>
           <p style="font-size:13px;line-height:2;margin:0;">${items}</p>
+          ${taxLine}
           <p style="font-size:16px;font-weight:700;margin:16px 0 0;border-top:1px solid #ddd;padding-top:12px;">Total: ${total}</p>
         </div>
         ${adminBtn}
@@ -124,6 +131,7 @@ async function orderEmails(order) {
         <div style="background:#f8f6f2;padding:20px 24px;border-radius:2px;margin-bottom:24px;">
           <p style="font-size:10px;color:#888;letter-spacing:2px;text-transform:uppercase;margin:0 0 12px;">Your Order</p>
           <p style="font-size:13px;line-height:2;margin:0;">${items}</p>
+          ${taxLine}
           <p style="font-size:15px;font-weight:600;margin:16px 0 0;border-top:1px solid #ddd;padding-top:12px;">Total: ${total}</p>
         </div>
 

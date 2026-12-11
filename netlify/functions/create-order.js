@@ -6,6 +6,7 @@
 
 const { requireAdmin } = require('../lib/admin-auth');
 const { repriceItems } = require('../lib/pricing');
+const { taxFor } = require('../lib/tax');
 const SUPABASE_URL = 'https://qjsitqvfimwiuoojsoge.supabase.co';
 const SUPABASE_SERVICE_KEY = process.env.SUPABASE_SERVICE_KEY;
 
@@ -50,6 +51,15 @@ exports.handler = async (event) => {
       }
       order.payment_method = order.payment_method === 'pay_at_event' ? 'pay_at_event' : 'pay_now';
     }
+    // Florida sales tax (Admin → Tax), at the event's county. total_cents becomes what the customer pays.
+    const subtotal = Math.max(0, Math.round(Number(order.total_cents) || 0));
+    const t = await taxFor(subtotal, order.event_id);
+    Object.assign(order, {
+      subtotal_cents: t.subtotal_cents, tax_cents: t.tax_cents, state_tax_cents: t.state_tax_cents,
+      surtax_cents: t.surtax_cents, tax_rate: t.tax_rate, tax_county: t.tax_county || null,
+      tax_included: t.tax_included, total_cents: t.total_cents,
+    });
+
     // server-owned fields — never accepted from the browser
     ['stripe_session', 'confirmation_sent_at', 'sms_sent_at', 'loyalty_processed_at', 'fulfilled_at'].forEach(k => delete order[k]);
 
@@ -80,10 +90,10 @@ exports.handler = async (event) => {
     // means no texts are sent.
     if (!res.ok) {
       const errText = await res.text();
-      if (errText.includes('sms_consent')) {
-        console.warn('orders.sms_consent columns missing — saving without consent record');
-        const { sms_consent, sms_consent_at, ...rest } = order;
-        res = await insert(rest);
+      if (/sms_consent|tax_|subtotal_cents|surtax_cents/.test(errText)) {
+        console.warn('orders consent/tax columns missing — saving without them:', errText.slice(0, 200));
+        const { sms_consent, sms_consent_at, subtotal_cents, tax_cents, state_tax_cents, surtax_cents, tax_rate, tax_county, tax_included, ...rest } = order;
+        res = await insert(/sms_consent/.test(errText) ? rest : { ...rest, sms_consent, sms_consent_at });
       } else {
         throw new Error(errText);
       }

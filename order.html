@@ -428,6 +428,7 @@
     <div class="section-label">Order Summary</div>
     <div class="summary-box">
       <div id="summary-items"><div class="summary-empty">No items yet</div></div>
+      <div class="summary-row" id="summary-tax-row" style="display:none;color:#777;font-size:12px;"><span id="summary-tax-label">Sales tax</span><span id="summary-tax">$0.00</span></div>
       <div class="summary-row total"><span>Total</span><span id="summary-total">$0.00</span></div>
     </div>
   </div>
@@ -454,6 +455,7 @@
 
 </main>
 
+<script src="js/tax-calc.js"></script>
 <script>
 const SUPABASE_URL = 'https://qjsitqvfimwiuoojsoge.supabase.co';
 const SUPABASE_KEY = 'sb_publishable_edpOH0H5-T6E1A5NOjOcnw_ikl5TzTv';
@@ -469,6 +471,9 @@ let addonOptions = [];  // [{name, price_cents}]
 
 let paymentMethod = 'pay_now';
 let activeEvent = null;
+let taxSettings = null;   // Admin → Tax (js/tax-calc.js); the server recalculates the same way
+function orderTax(subtotal) { return DCCTax.compute(subtotal, activeEvent && activeEvent.tax_county, taxSettings); }
+async function loadTax() { try { taxSettings = (await sbFetch('tax_settings?id=eq.1&select=*'))[0] || null; } catch (e) { taxSettings = null; } }
 
 // ?live=1 — scanned from the in-person QR code at the event. No pickup time
 // needed since the customer is standing right here; order goes straight
@@ -478,7 +483,7 @@ const isLiveOrder = new URLSearchParams(window.location.search).get('live') === 
 
 // ── INIT ──────────────────────────────────────
 window.addEventListener('load', async () => {
-  await Promise.allSettled([loadMenu(), loadEvent(), loadAddons()]);
+  await Promise.allSettled([loadMenu(), loadEvent(), loadAddons(), loadTax()]);
 
   // Live in-person orders must be paid at checkout — no "pay at event" since
   // the customer is already at the event; removes any ambiguity about
@@ -829,11 +834,18 @@ function updateSummary() {
   });
 
   container.innerHTML = rows.join('');
-  totalEl.textContent = `$${(total/100).toFixed(2)}`;
+  const tx = orderTax(total);
+  const taxRow = document.getElementById('summary-tax-row');
+  if (tx.tax_cents > 0) {
+    document.getElementById('summary-tax-label').textContent = tx.tax_included ? `Includes sales tax (${tx.tax_rate}%)` : `Sales tax (${tx.tax_rate}%)`;
+    document.getElementById('summary-tax').textContent = `$${(tx.tax_cents/100).toFixed(2)}`;
+    taxRow.style.display = '';
+  } else taxRow.style.display = 'none';
+  totalEl.textContent = `$${(tx.total_cents/100).toFixed(2)}`;
   btn.disabled = false;
 
   stickyCount.textContent = drinks.length;
-  stickyAmount.textContent = `$${(total/100).toFixed(2)}`;
+  stickyAmount.textContent = `$${(tx.total_cents/100).toFixed(2)}`;
   stickyBar.classList.add('visible');
 }
 

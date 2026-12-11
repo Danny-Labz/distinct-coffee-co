@@ -305,7 +305,7 @@
         document.getElementById('det-pickup').textContent = order.pickup_time   || '—';
         document.getElementById('det-event').textContent  = `${order.event_name} · ${order.event_date}`;
         document.getElementById('det-total').textContent  = order.total_cents
-          ? `$${(order.total_cents / 100).toFixed(2)}` : '—';
+          ? `$${(order.total_cents / 100).toFixed(2)}` + (order.tax_cents > 0 ? ` (incl. $${(order.tax_cents / 100).toFixed(2)} ${Number(order.tax_rate)}% sales tax)` : '') : '—';
 
       } catch (err) {
         console.warn('Could not load order details:', err);
