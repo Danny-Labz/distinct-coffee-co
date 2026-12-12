@@ -2109,18 +2109,6 @@
       return flat;
     }
 
-    async function supaUpdate(table, id, data) {
-      const res = await fetch(`${SUPABASE_URL}/rest/v1/${table}?id=eq.${id}`, {
-        method: 'PATCH',
-        headers: {
-          'Content-Type':  'application/json',
-          'apikey':        SUPABASE_ANON_KEY,
-          'Authorization': `Bearer ${SUPABASE_ANON_KEY}`,
-        },
-        body: JSON.stringify(data),
-      });
-      return res.ok;
-    }
 
     // ─── SECURED ORDERS / INQUIRIES ACCESS ─────────────────
     // orders and inquiries contain customer PII and are locked down by RLS —
@@ -2655,10 +2643,20 @@
       }
     }
 
+    // Saved through the signed-in admin function (the public key can't write menu_items under RLS —
+    // the old direct PATCH silently changed nothing). Reverts the switch if the save fails.
     async function toggleAvailability(id, available) {
-      await supaUpdate('menu_items', id, { is_available: available });
-      const item = allInventory.find(i => i.id === id);
-      if (item) item.is_available = available;
+      const item = allInventory.find(i => String(i.id) === String(id));
+      try {
+        const res = await adminUpdateRow('menu_items', id, { is_available: available });
+        if (!res.ok) throw new Error(await res.text());
+        if (item) item.is_available = available;
+      } catch (e) {
+        console.error('toggleAvailability failed:', e);
+        alert('Could not save that change — please try again.');
+        if (item) item.is_available = !available;
+        renderInventory();
+      }
     }
 
 
@@ -3214,9 +3212,21 @@
     }
 
     async function toggleAddonAvailability(id, available) {
-      await supaUpdate('addons', id, { is_available: available });
-      const item = allAddons.find(a => a.id === id);
-      if (item) item.is_available = available;
+      const item = allAddons.find(a => String(a.id) === String(id));
+      try {
+        const res = await fetch('/.netlify/functions/admin-addons', {
+          method: 'PUT',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ id, data: { is_available: available } }),
+        });
+        if (!res.ok) throw new Error(await res.text());
+        if (item) item.is_available = available;
+      } catch (e) {
+        console.error('toggleAddonAvailability failed:', e);
+        alert('Could not save that change — please try again.');
+        if (item) item.is_available = !available;
+        if (typeof renderAddons === 'function') renderAddons();
+      }
     }
 
     function openAddonModal(type, addonId) {
